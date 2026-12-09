@@ -2,8 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebas
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 import { getFirestore, collection, getDocs, doc, writeBatch, query, orderBy } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
-// 1. PEGA AQUÍ TU CONFIGURACIÓN DE FIREBASE
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+// 1. CONFIGURACIÓN DE FIREBASE
 const firebaseConfig = {
   apiKey: "AIzaSyC4PklhwR5Tfko4MiCfhxliC2WhDbcF2iw",
   authDomain: "gestion-tramites-escast.firebaseapp.com",
@@ -14,7 +13,7 @@ const firebaseConfig = {
   measurementId: "G-4L86J5VY3J"
 };
 
-// 2. PEGA AQUÍ LA URL DE TU IMPLEMENTACIÓN DE GOOGLE APPS SCRIPT (/exec)
+// 2. URL DE TU IMPLEMENTACIÓN DE GOOGLE APPS SCRIPT (/exec)
 const URL_PUENTE_APPS_SCRIPT = "PEGA_AQUI_LA_URL_DE_TU_WEBAPP_APPS_SCRIPT";
 
 // 3. USUARIOS Y ROLES DEL SISTEMA
@@ -68,7 +67,7 @@ document.getElementById("formLogin").addEventListener("submit", async (e) => {
   try {
     await signInWithEmailAndPassword(auth, email, pass);
   } catch (err) {
-    errDiv.textContent = "Usuario o contraseña incorrectos.";
+    errDiv.textContent = "Error al iniciar sesión: " + err.message;
     errDiv.classList.remove("hidden");
   }
 });
@@ -84,7 +83,6 @@ onAuthStateChanged(auth, async (user) => {
 
     inicializarDesplegables();
 
-    // Si es Kardista, preseleccionar su propio filtro y ocultar botones exclusivos de Admin
     if (perfilActual.rol !== "ADMIN") {
       document.getElementById("bloqueAsignarAdmin").classList.add("hidden");
       document.getElementById("bloqueBotonesAdmin").classList.add("hidden");
@@ -117,12 +115,214 @@ window.cargarTramites = async () => {
   const tbody = document.getElementById("cuerpoTabla");
   tbody.innerHTML = '<tr><td colspan="8" class="p-6 text-center text-slate-500">Actualizando registros...</td></tr>';
 
-  const q = query(collection(db, "tramites"), orderBy("Folio", "desc"));
-  const snapshot = await getDocs(q);
+  try {
+    const q = query(collection(db, "tramites"), orderBy("Folio", "desc"));
+    const snapshot = await getDocs(q);
 
-  todosLosTramites = [];
-  snapshot.forEach(docSnap => {
-    todosLosTramites.push({ id: docSnap.id, ...docSnap.data() });
+    todosLosTramites = [];
+    snapshot.forEach(docSnap => {
+      todosLosTramites.push({ id: docSnap.id, ...docSnap.data() });
+    });
+
+    actualizarEstadisticas();
+    renderizarTabla();
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="8" class="p-6 text-center text-red-600">Error al leer datos: ${err.message}</td></tr>`;
+  }
+};
+
+function actualizarEstadisticas() {
+  let rec = 0, rev = 0, lis = 0, env = 0;
+  todosLosTramites.forEach(t => {
+    if (t.Estatus === "Recibido") rec++;
+    else if (t.Estatus === "En Revisión") rev++;
+    else if (t.Estatus === "Listo para Enviar") lis++;
+    else if (t.Estatus === "Enviado") env++;
+  });
+  document.getElementById("statTotal").textContent = todosLosTramites.length - env;
+  document.getElementById("statRecibido").textContent = rec;
+  document.getElementById("statRevision").textContent = rev;
+  document.getElementById("statListo").textContent = lis;
+  document.getElementById("statEnviado").textContent = env;
+}
+
+// --- RENDERIZADO Y FILTRADO INSTANTÁNEO ---
+window.renderizarTabla = () => {
+  const txt = document.getElementById("filtroTexto").value.trim().toLowerCase();
+  const kardista = document.getElementById("filtroKardista").value;
+  const estatus = document.getElementById("filtroEstatus").value;
+  const tipo = document.getElementById("filtroTipo").value;
+
+  const filtrados = todosLosTramites.filter(t => {
+    if (estatus === "ACTIVOS" && (t.Estatus === "Enviado" || t.Estatus === "Cancelado")) return false;
+    if (estatus && estatus !== "ACTIVOS" && t.Estatus !== estatus) return false;
+    if (kardista && t.Responsable !== kardista) return false;
+    if (tipo && !String(t.Folio).startsWith(tipo)) return false;
+    if (txt) {
+      const bloque = `${t.Folio} ${t.Boleta} ${t.NombreAlumno}`.toLowerCase();
+      if (!bloque.includes(txt)) return false;
+    }
+    return true;
   });
 
-  actualizar
+  const tbody = document.getElementById("cuerpoTabla");
+  document.getElementById("chkTodos").checked = false;
+
+  if (filtrados.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="8" class="p-6 text-center text-slate-500">No se encontraron trámites con esos filtros.</td></tr>';
+    actualizarContadorSeleccionados();
+    return;
+  }
+
+  tbody.innerHTML = filtrados.map(t => `
+    <tr class="hover:bg-slate-50">
+      <td class="p-3"><input type="checkbox" class="chk-folio" value="${t.id}" onchange="actualizarContadorSeleccionados()"></td>
+      <td class="p-3 font-bold text-guinda">${t.Folio || ""}</td>
+      <td class="p-3 text-slate-500">${t.FechaRecepcion || ""}</td>
+      <td class="p-3 font-mono">${t.Boleta || ""}</td>
+      <td class="p-3 font-medium">${t.NombreAlumno || ""}</td>
+      <td class="p-3">${t.Tramite || ""}</td>
+      <td class="p-3"><span class="px-2 py-0.5 bg-slate-100 rounded border text-slate-700">${t.Responsable || "Sin Asignar"}</span></td>
+      <td class="p-3">${badgeEstatus(t.Estatus)}</td>
+    </tr>
+  `).join("");
+
+  actualizarContadorSeleccionados();
+};
+
+function badgeEstatus(est) {
+  const colores = {
+    "Recibido": "bg-amber-100 text-amber-800",
+    "En Revisión": "bg-blue-100 text-blue-800",
+    "En Firma": "bg-indigo-100 text-indigo-800",
+    "Con Observaciones": "bg-red-100 text-red-800",
+    "Listo para Enviar": "bg-emerald-100 text-emerald-800 font-bold",
+    "Enviado": "bg-purple-100 text-purple-800"
+  };
+  return `<span class="px-2 py-1 rounded-full text-[11px] ${colores[est] || 'bg-slate-100'}">${est || 'Recibido'}</span>`;
+}
+
+// --- SELECCIÓN MÚLTIPLE Y CAMBIOS EN LOTE ---
+window.toggleSeleccionarTodos = (master) => {
+  document.querySelectorAll(".chk-folio").forEach(chk => chk.checked = master.checked);
+  actualizarContadorSeleccionados();
+};
+
+window.actualizarContadorSeleccionados = () => {
+  const count = document.querySelectorAll(".chk-folio:checked").length;
+  document.getElementById("contadorSeleccionados").textContent = `${count} seleccionados:`;
+};
+
+window.aplicarCambioEstatusLote = async () => {
+  const nuevoEstatus = document.getElementById("accionNuevoEstatus").value;
+  const seleccionados = Array.from(document.querySelectorAll(".chk-folio:checked")).map(c => c.value);
+
+  if (!nuevoEstatus) return alert("Selecciona el nuevo estatus en el desplegable.");
+  if (seleccionados.length === 0) return alert("Marca al menos un folio con la casilla de verificación.");
+
+  if (!confirm(`¿Cambiar el estatus de ${seleccionados.length} folios a "${nuevoEstatus}"?`)) return;
+
+  const batch = writeBatch(db);
+  seleccionados.forEach(idDoc => {
+    const ref = doc(db, "tramites", idDoc);
+    batch.update(ref, { Estatus: nuevoEstatus });
+  });
+
+  await batch.commit();
+  document.getElementById("accionNuevoEstatus").value = "";
+  await cargarTramites();
+};
+
+window.aplicarAsignacionLote = async () => {
+  const nuevoKardista = document.getElementById("accionNuevoKardista").value;
+  const seleccionados = Array.from(document.querySelectorAll(".chk-folio:checked")).map(c => c.value);
+
+  if (!nuevoKardista) return alert("Selecciona un kardista para asignar.");
+  if (seleccionados.length === 0) return alert("Marca al menos un folio.");
+
+  const batch = writeBatch(db);
+  seleccionados.forEach(idDoc => {
+    const ref = doc(db, "tramites", idDoc);
+    batch.update(ref, { Responsable: nuevoKardista, Estatus: "En Revisión" });
+  });
+
+  await batch.commit();
+  document.getElementById("accionNuevoKardista").value = "";
+  await cargarTramites();
+};
+
+// --- IMPORTADOR DIRECTO DE EXCEL ---
+window.importarExcelComision = async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const data = await file.arrayBuffer();
+  const workbook = XLSX.read(data);
+  const hoja = workbook.Sheets[workbook.SheetNames[0]];
+  const filas = XLSX.utils.sheet_to_json(hoja);
+
+  const foliosExistentes = new Set(todosLosTramites.map(t => String(t.Folio).trim()));
+  let batch = writeBatch(db);
+  let nuevos = 0;
+
+  filas.forEach(row => {
+    const folio = String(row.Folio || "").trim();
+    if (!folio || foliosExistentes.has(folio)) return;
+
+    const limpiar = (val, def = "") => (!val || String(val).trim() === "(vacío)") ? def : String(val).trim();
+
+    const ref = doc(db, "tramites", folio);
+    batch.set(ref, {
+      Folio: folio,
+      FechaRecepcion: limpiar(row.MarcaTemporal, new Date().toLocaleDateString("es-MX")),
+      Boleta: limpiar(row.Boleta),
+      NombreAlumno: limpiar(row.NombreAlumno).toUpperCase(),
+      Correo: limpiar(row.Correo).toLowerCase(),
+      Programa: limpiar(row.Programa),
+      Tramite: limpiar(row.Tramite),
+      Estatus: limpiar(row.Estatus, "Recibido"),
+      Responsable: limpiar(row.Responsable, "Sin Asignar"),
+      Telefono: limpiar(row.Telefono),
+      Notificado: false
+    });
+    nuevos++;
+  });
+
+  if (nuevos > 0) {
+    await batch.commit();
+    alert(`Se importaron ${nuevos} folios nuevos correctamente.`);
+    await cargarTramites();
+  } else {
+    alert("No se encontraron folios nuevos en el archivo (todos ya existían).");
+  }
+  event.target.value = "";
+};
+
+// --- NOTIFICAR TRÁMITES LISTOS ---
+window.notificarTramitesListos = async () => {
+  const listos = todosLosTramites.filter(t => t.Estatus === "Listo para Enviar" && !t.Notificado);
+  if (listos.length === 0) return alert("No hay trámites en estatus 'Listo para Enviar' pendientes de correo.");
+
+  if (!confirm(`Se enviarán a procesar ${listos.length} trámites 'Listo para Enviar' (los INT- en bloque a mllamase@ipn.mx y los TR- a cada alumno). ¿Continuar?`)) return;
+
+  try {
+    const resp = await fetch(URL_PUENTE_APPS_SCRIPT, {
+      method: "POST",
+      body: JSON.stringify({ accion: "notificarListos", tramites: listos })
+    });
+    const resultado = await resp.json();
+
+    if (resultado.enviados && resultado.enviados.length > 0) {
+      const batch = writeBatch(db);
+      resultado.enviados.forEach(folio => {
+        batch.update(doc(db, "tramites", folio), { Estatus: "Enviado", Notificado: true });
+      });
+      await batch.commit();
+    }
+
+    alert(resultado.mensaje || "Proceso de notificación finalizado.");
+    await cargarTramites();
+  } catch (err) {
+    alert("Error al conectar con el servicio de envío de correos: " + err.message);
+  }
+};
