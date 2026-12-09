@@ -14,7 +14,7 @@ const firebaseConfig = {
 };
 
 // 2. URL DE TU IMPLEMENTACIÓN DE GOOGLE APPS SCRIPT (/exec)
-const URL_PUENTE_APPS_SCRIPT = "PEGA_AQUI_LA_URL_DE_TU_WEBAPP_APPS_SCRIPT";
+const URL_PUENTE_APPS_SCRIPT = "https://script.google.com/macros/s/AKfycbxurLbgd6ON4bN5SQgyreHKQ3oJOBCW9JvYNWkXqrCKz0g-OBAFjrNbRHka_Yp5x_irFQ/exec";
 
 // 3. USUARIOS Y ROLES DEL SISTEMA
 const USUARIOS_SISTEMA = {
