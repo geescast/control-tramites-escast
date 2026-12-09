@@ -16,37 +16,34 @@ const firebaseConfig = {
 // 2. URL DE TU IMPLEMENTACIÓN DE GOOGLE APPS SCRIPT (/exec)
 const URL_PUENTE_APPS_SCRIPT = "PEGA_AQUI_LA_URL_DE_TU_WEBAPP_APPS_SCRIPT";
 
-// 3. USUARIOS Y ROLES DEL SISTEMA
+// 3. USUARIOS Y ROLES DEL SISTEMA (Nombres exactos de la base de datos)
 const USUARIOS_SISTEMA = {
   "mohernandezh@ipn.mx": { nombre: "Administrador Gestión Escolar", rol: "ADMIN" },
-  "deyanira.rivera53@gmail.com": { nombre: "Deyanira Rivera", rol: "KARDISTA" },
-  "ljuarezmu@ipn.mx": { nombre: "L. Juárez", rol: "KARDISTA" },
-  "dmonterrubioc@ipn.mx": { nombre: "D. Monterrubio", rol: "KARDISTA" },
-  "icruzg@ipn.mx": { nombre: "I. Cruz", rol: "KARDISTA" },
-  "agutierrezp@ipn.mx": { nombre: "A. Gutiérrez", rol: "KARDISTA" },
-  "itsilvar@ipn.mx": { nombre: "I. Silva", rol: "KARDISTA" },
-  "jdramirez@ipn.mx": { nombre: "J. D. Ramírez", rol: "KARDISTA" },
-  "fsantiagog@ipn.mx": { nombre: "F. Santiago", rol: "KARDISTA" },
-  "egenisp@ipn.mx": { nombre: "E. Genis", rol: "KARDISTA" },
+  "mgarciat@ipn.mx": { nombre: "Dra. Patricia García", rol: "ADMIN" },
+  "egenisp@ipn.mx": { nombre: "Elizabeth Genis", rol: "KARDISTA" },
+  "fsantiagog@ipn.mx": { nombre: "Francisco", rol: "KARDISTA" },
+  "jdramirez@ipn.mx": { nombre: "Daniel Ramirez", rol: "KARDISTA" },
+  "deyanira.rivera53@gmail.com": { nombre: "Deyanira", rol: "KARDISTA" },
+  "ljuarezmu@ipn.mx": { nombre: "Laura", rol: "KARDISTA" },
+  "dmonterrubioc@ipn.mx": { nombre: "Daniel Monterrubio", rol: "KARDISTA" },
+  "icruzg@ipn.mx": { nombre: "Alejandra Cruz", rol: "KARDISTA" },
+  "agutierrezp@ipn.mx": { nombre: "Alejandra Bonilla", rol: "KARDISTA" },
+  "itsilvar@ipn.mx": { nombre: "Dana", rol: "KARDISTA" },
   "enmorales@ipn.mx": { nombre: "E. N. Morales", rol: "KARDISTA" },
-  "cagalvez@ipn.mx": { nombre: "C. A. Gálvez", rol: "KARDISTA" },
-  "mgarciat@ipn.mx": { nombre: "M. García", rol: "KARDISTA" }
+  "cagalvez@ipn.mx": { nombre: "C. A. Gálvez", rol: "KARDISTA" }
 };
 
 const LISTA_KARDISTAS = [
   "Sin Asignar",
-  "Deyanira Rivera",
-  "L. Juárez",
-  "D. Monterrubio",
-  "I. Cruz",
-  "A. Gutiérrez",
-  "I. Silva",
-  "J. D. Ramírez",
-  "F. Santiago",
-  "E. Genis",
-  "E. N. Morales",
-  "C. A. Gálvez",
-  "M. García"
+  "Elizabeth Genis",
+  "Francisco",
+  "Daniel Ramirez",
+  "Dana",
+  "Deyanira",
+  "Laura",
+  "Daniel Monterrubio",
+  "Alejandra Cruz",
+  "Alejandra Bonilla"
 ];
 
 const app = initializeApp(firebaseConfig);
