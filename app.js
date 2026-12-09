@@ -3,13 +3,15 @@ import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from
 import { getFirestore, collection, getDocs, doc, writeBatch, query, orderBy } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
 // 1. PEGA AQUÍ TU CONFIGURACIÓN DE FIREBASE
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
 const firebaseConfig = {
-  apiKey: "TU_API_KEY",
-  authDomain: "TU_PROYECTO.firebaseapp.com",
-  projectId: "TU_PROYECTO",
-  storageBucket: "TU_PROYECTO.appspot.com",
-  messagingSenderId: "TU_SENDER_ID",
-  appId: "TU_APP_ID"
+  apiKey: "AIzaSyC4PklhwR5Tfko4MiCfhxliC2WhDbcF2iw",
+  authDomain: "gestion-tramites-escast.firebaseapp.com",
+  projectId: "gestion-tramites-escast",
+  storageBucket: "gestion-tramites-escast.firebasestorage.app",
+  messagingSenderId: "67048187205",
+  appId: "1:67048187205:web:1b521b4b02cfa33e194a2c",
+  measurementId: "G-4L86J5VY3J"
 };
 
 // 2. PEGA AQUÍ LA URL DE TU IMPLEMENTACIÓN DE GOOGLE APPS SCRIPT (/exec)
