@@ -35,7 +35,7 @@
     <!-- BLOQUE 2: NUEVA SOLICITUD DE TRÁMITE -->
     <section class="bg-white rounded-xl shadow-sm p-6">
       <h2 class="font-bold text-base text-guinda mb-1">📝 Registrar Nueva Solicitud</h2>
-      <p class="text-xs text-slate-500 mb-4">Completa tus datos correctamente. Al finalizar recibirás tu folio de seguimiento inmediato.</p>
+      <p class="text-xs text-slate-500 mb-4">Completa tus datos y adjunta el requisito digitalizado en formato PDF (máximo 5 MB).</p>
 
       <form id="formNuevoTramite" class="space-y-4 text-sm">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -74,10 +74,11 @@
               <option value="Licenciatura en Comercio Internacional (SADE)">Licenciatura en Comercio Internacional (SADE)</option>
             </select>
           </div>
+
           <div>
             <label class="block text-xs font-bold text-slate-600 mb-0.5">Documento Requerido *</label>
             <p class="text-[11px] text-amber-700 font-semibold mb-1.5">REVISA EL TIEMPO DE ENTREGA</p>
-            <select id="regTramite" required class="w-full px-3 py-2 border rounded-lg bg-white">
+            <select id="regTramite" required onchange="actualizarRequisitoDocumento()" class="w-full px-3 py-2 border rounded-lg bg-white">
               <option value="">-- Selecciona el documento requerido --</option>
               <option value="Boleta Certificada de 3 firmas (Carta Pasante). Tiempo de entrega de 20 a 70 días hábiles">Boleta Certificada de 3 firmas (Carta Pasante). Tiempo de entrega de 20 a 70 días hábiles</option>
               <option value="Boleta Certificada de 3 firmas (Certificado Parcial). Tiempo de entrega de 20 a 70 días hábiles">Boleta Certificada de 3 firmas (Certificado Parcial). Tiempo de entrega de 20 a 70 días hábiles</option>
@@ -85,6 +86,13 @@
               <option value="Boleta Certificada de 3 firmas (Carrera subsecuente). Tiempo de entrega de 20 a 70 días hábiles">Boleta Certificada de 3 firmas (Carrera subsecuente). Tiempo de entrega de 20 a 70 días hábiles</option>
               <option value="Boleta Certificada de 3 firmas (Carrera simultanea). Tiempo de entrega de 20 a 70 días hábiles">Boleta Certificada de 3 firmas (Carrera simultanea). Tiempo de entrega de 20 a 70 días hábiles</option>
             </select>
+          </div>
+
+          <!-- APARTADO DINÁMICO PARA SUBIR DOCUMENTO REQUISITO -->
+          <div id="bloqueRequisitoArchivo" class="hidden p-4 bg-amber-50 border border-amber-300 rounded-lg space-y-2">
+            <label id="lblRequisitoArchivo" class="block text-xs font-bold text-guinda">📎 Adjunta tu documento requisito (PDF) *</label>
+            <p id="descRequisitoArchivo" class="text-xs text-slate-600"></p>
+            <input type="file" id="regArchivoRequisito" accept="application/pdf" class="w-full text-xs text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-[#6B1434] file:text-white hover:file:bg-[#4D0D24]">
           </div>
         </div>
 
@@ -95,7 +103,7 @@
 
       <!-- Comprobante generado al instante -->
       <div id="comprobanteExito" class="hidden mt-5 p-4 bg-emerald-50 border border-emerald-300 rounded-lg text-center space-y-2">
-        <div class="text-emerald-800 font-bold text-base">✅ ¡Solicitud Registrada Exitosamente!</div>
+        <div class="text-emerald-800 font-bold text-base">✅ ¡Solicitud y Documento Registrados Exitosamente!</div>
         <p class="text-xs text-slate-600">Guarda tu número de folio para dar seguimiento en esta misma página:</p>
         <div id="folioGeneradoTexto" class="text-2xl font-extrabold text-guinda tracking-wider">TR-2026-8997</div>
       </div>
@@ -117,47 +125,143 @@
       measurementId: "G-4L86J5VY3J"
     };
 
+    const URL_PUENTE_APPS_SCRIPT = "https://script.google.com/macros/s/AKfycbxurLbgd6ON4bN5SQgyreHKQ3oJOBCW9JvYNWkXqrCKz0g-OBAFjrNbRHka_Yp5x_irFQ/exec";
+
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
 
-    // Registrar nuevo trámite con folio consecutivo seguro
+    const MAPA_REQUISITOS = {
+      "Boleta Certificada de 3 firmas (Carta Pasante). Tiempo de entrega de 20 a 70 días hábiles": {
+        etiqueta: "No Adeudo Bibliotecario",
+        titulo: "📎 Sube tu Constancia de No Adeudo Bibliotecario (PDF) *",
+        descripcion: "Documento obligatorio para solicitar Boleta Certificada para Carta Pasante."
+      },
+      "Boleta Certificada de 3 firmas (Certificado Parcial). Tiempo de entrega de 20 a 70 días hábiles": {
+        etiqueta: "BajaDefinitiva",
+        titulo: "📎 Sube tu Dictamen / Comprobante de Baja Definitiva (PDF) *",
+        descripcion: "Documento obligatorio para solicitar Boleta Certificada para Certificado Parcial."
+      },
+      "Boleta Certificada de 3 firmas (Maestría). Tiempo de entrega de 20 a 70 días hábiles": {
+        etiqueta: "TituloOCedula",
+        titulo: "📎 Sube tu Título o Cédula Profesional (PDF) *",
+        descripcion: "Documento obligatorio para solicitar Boleta Certificada para estudios de Maestría."
+      },
+      "Boleta Certificada de 3 firmas (Carrera subsecuente). Tiempo de entrega de 20 a 70 días hábiles": {
+        etiqueta: "HojaAsignacion",
+        titulo: "📎 Sube tu Hoja de Asignación (PDF) *",
+        descripcion: "Documento obligatorio para solicitar Boleta Certificada por Carrera Subsecuente."
+      },
+      "Boleta Certificada de 3 firmas (Carrera simultanea). Tiempo de entrega de 20 a 70 días hábiles": {
+        etiqueta: "HojaAsignacion",
+        titulo: "📎 Sube tu Hoja de Asignación (PDF) *",
+        descripcion: "Documento obligatorio para solicitar Boleta Certificada por Carrera Simultánea."
+      }
+    };
+
+    window.actualizarRequisitoDocumento = () => {
+      const tramite = document.getElementById("regTramite").value;
+      const bloque = document.getElementById("bloqueRequisitoArchivo");
+      const inputFile = document.getElementById("regArchivoRequisito");
+
+      if (MAPA_REQUISITOS[tramite]) {
+        document.getElementById("lblRequisitoArchivo").textContent = MAPA_REQUISITOS[tramite].titulo;
+        document.getElementById("descRequisitoArchivo").textContent = MAPA_REQUISITOS[tramite].descripcion;
+        bloque.classList.remove("hidden");
+        inputFile.required = true;
+      } else {
+        bloque.classList.add("hidden");
+        inputFile.required = false;
+        inputFile.value = "";
+      }
+    };
+
+    function archivoABase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(",")[1]);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
     document.getElementById("formNuevoTramite").addEventListener("submit", async (e) => {
       e.preventDefault();
       const btn = document.getElementById("btnEnviarSolicitud");
+      const tramite = document.getElementById("regTramite").value;
+      const boleta = document.getElementById("regBoleta").value.trim();
+      const inputFile = document.getElementById("regArchivoRequisito");
+      const archivo = inputFile.files[0];
+
+      if (MAPA_REQUISITOS[tramite] && !archivo) {
+        return alert("Por favor adjunta el documento requisito en PDF antes de continuar.");
+      }
+      if (archivo && archivo.size > 5 * 1024 * 1024) {
+        return alert("El archivo PDF supera el límite de 5 MB. Por favor comprímelo e intenta de nuevo.");
+      }
+
       btn.disabled = true;
-      btn.textContent = "Generando folio...";
+      btn.textContent = "Subiendo documento y generando folio...";
 
       try {
+        // 1. Generar el siguiente folio consecutivo
         const contadorRef = doc(db, "configuracion", "contador");
         const nuevoFolio = await runTransaction(db, async (transaction) => {
           const snap = await transaction.get(contadorRef);
           const actual = snap.exists() ? (snap.data().ultimoTR || 8996) : 8996;
           const siguiente = actual + 1;
           transaction.set(contadorRef, { ultimoTR: siguiente }, { merge: true });
+          return "TR-2026-" + String(siguiente).padStart(4, "0");
+        });
 
-          const folioFormateado = "TR-2026-" + String(siguiente).padStart(4, "0");
-          const nuevoDocRef = doc(db, "tramites", folioFormateado);
+        // 2. Subir el archivo requisito a Google Drive vía Apps Script
+        let urlDocumentoDrive = "";
+        let nombreDocumentoDrive = "";
 
+        if (archivo && MAPA_REQUISITOS[tramite]) {
+          const base64 = await archivoABase64(archivo);
+          const etiq = MAPA_REQUISITOS[tramite].etiqueta;
+          const nombreFinal = `${nuevoFolio}_${boleta}_${etiq}.pdf`;
+
+          const resp = await fetch(URL_PUENTE_APPS_SCRIPT, {
+            method: "POST",
+            body: JSON.stringify({
+              accion: "subirRequisito",
+              nombreArchivo: nombreFinal,
+              mimeType: archivo.type,
+              archivoBase64: base64
+            })
+          });
+          const resDrive = await resp.json();
+          if (!resDrive.ok) throw new Error(resDrive.mensaje || "No se pudo guardar el archivo en Drive.");
+
+          urlDocumentoDrive = resDrive.urlArchivo;
+          nombreDocumentoDrive = resDrive.nombreArchivo;
+        }
+
+        // 3. Guardar registro en Firestore con el enlace al requisito
+        const nuevoDocRef = doc(db, "tramites", nuevoFolio);
+        await runTransaction(db, async (transaction) => {
           transaction.set(nuevoDocRef, {
-            Folio: folioFormateado,
+            Folio: nuevoFolio,
             FechaRecepcion: new Date().toLocaleDateString("es-MX"),
-            Boleta: document.getElementById("regBoleta").value.trim(),
+            Boleta: boleta,
             NombreAlumno: document.getElementById("regNombre").value.trim().toUpperCase(),
             Correo: document.getElementById("regCorreo").value.trim().toLowerCase(),
             Telefono: document.getElementById("regTelefono").value.trim(),
             Programa: document.getElementById("regPrograma").value,
-            Tramite: document.getElementById("regTramite").value,
+            Tramite: tramite,
+            RequisitoUrl: urlDocumentoDrive,
+            RequisitoNombre: nombreDocumentoDrive,
             Estatus: "Recibido",
             Responsable: "Sin Asignar",
             Notificado: false
           });
-
-          return folioFormateado;
         });
 
         document.getElementById("folioGeneradoTexto").textContent = nuevoFolio;
         document.getElementById("comprobanteExito").classList.remove("hidden");
         document.getElementById("formNuevoTramite").reset();
+        actualizarRequisitoDocumento();
       } catch (err) {
         alert("No se pudo registrar la solicitud: " + err.message);
       } finally {
@@ -166,7 +270,6 @@
       }
     });
 
-    // Consultar estatus por Folio o Boleta
     window.consultarEstatus = async () => {
       const val = document.getElementById("txtBuscarAlumno").value.trim().toUpperCase();
       const divRes = document.getElementById("resultadoConsulta");
@@ -177,4 +280,29 @@
 
       let resultados = [];
       if (val.startsWith("TR-") || val.startsWith("INT-")) {
-        const
+        const snap = await getDoc(doc(db, "tramites", val));
+        if (snap.exists()) resultados.push(snap.data());
+      } else {
+        const q = query(collection(db, "tramites"), where("Boleta", "==", val));
+        const querySnap = await getDocs(q);
+        querySnap.forEach(d => resultados.push(d.data()));
+      }
+
+      if (resultados.length === 0) {
+        divRes.innerHTML = '<p class="text-xs text-red-600 font-semibold">No se encontraron trámites con ese Folio o Boleta.</p>';
+        return;
+      }
+
+      divRes.innerHTML = resultados.map(r => `
+        <div class="p-3 bg-slate-50 border rounded-lg flex flex-wrap justify-between items-center gap-2 text-xs">
+          <div>
+            <span class="font-bold text-guinda">${r.Folio}</span> • <span class="font-semibold">${r.Tramite}</span>
+            <div class="text-slate-500">${r.NombreAlumno} (${r.FechaRecepcion})</div>
+          </div>
+          <span class="px-3 py-1 rounded-full font-bold bg-blue-100 text-blue-800">${r.Estatus}</span>
+        </div>
+      `).join("");
+    };
+  </script>
+</body>
+</html>
