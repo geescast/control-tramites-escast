@@ -16,19 +16,20 @@ const firebaseConfig = {
 // 2. URL DE TU IMPLEMENTACIÓN DE GOOGLE APPS SCRIPT (/exec)
 const URL_PUENTE_APPS_SCRIPT = "PEGA_AQUI_LA_URL_DE_TU_WEBAPP_APPS_SCRIPT";
 
-// 3. USUARIOS Y ROLES DEL SISTEMA (Nombres exactos de la base de datos)
+// 3. USUARIOS Y ROLES DEL SISTEMA
 const USUARIOS_SISTEMA = {
   "mohernandezh@ipn.mx": { nombre: "Administrador Gestión Escolar", rol: "ADMIN" },
   "mgarciat@ipn.mx": { nombre: "Dra. Patricia García", rol: "ADMIN" },
   "egenisp@ipn.mx": { nombre: "Elizabeth Genis", rol: "KARDISTA" },
   "fsantiagog@ipn.mx": { nombre: "Francisco", rol: "KARDISTA" },
   "jdramirez@ipn.mx": { nombre: "Daniel Ramirez", rol: "KARDISTA" },
+  "itsilvar@ipn.mx": { nombre: "Dana", rol: "KARDISTA" },
   "deyanira.rivera53@gmail.com": { nombre: "Deyanira", rol: "KARDISTA" },
   "ljuarezmu@ipn.mx": { nombre: "Laura", rol: "KARDISTA" },
   "dmonterrubioc@ipn.mx": { nombre: "Daniel Monterrubio", rol: "KARDISTA" },
   "icruzg@ipn.mx": { nombre: "Alejandra Cruz", rol: "KARDISTA" },
-  "agutierrezp@ipn.mx": { nombre: "Alejandra Bonilla", rol: "KARDISTA" },
-  "itsilvar@ipn.mx": { nombre: "Dana", rol: "KARDISTA" },
+  "jabonillar@ipn.mx": { nombre: "Alejandra Bonilla", rol: "KARDISTA" },
+  "agutierrezp@ipn.mx": { nombre: "A. Gutiérrez", rol: "KARDISTA" },
   "enmorales@ipn.mx": { nombre: "E. N. Morales", rol: "KARDISTA" },
   "cagalvez@ipn.mx": { nombre: "C. A. Gálvez", rol: "KARDISTA" }
 };
@@ -143,6 +144,16 @@ function actualizarEstadisticas() {
   document.getElementById("statEnviado").textContent = env;
 }
 
+function formatearFechaExcel(valor) {
+  if (!valor) return "";
+  const num = Number(valor);
+  if (!isNaN(num) && num > 20000) {
+    const fecha = new Date(Math.round((num - 25569) * 86400 * 1000));
+    return fecha.toLocaleDateString("es-MX", { timeZone: "UTC" });
+  }
+  return String(valor);
+}
+
 // --- RENDERIZADO Y FILTRADO INSTANTÁNEO ---
 window.renderizarTabla = () => {
   const txt = document.getElementById("filtroTexto").value.trim().toLowerCase();
@@ -175,7 +186,7 @@ window.renderizarTabla = () => {
     <tr class="hover:bg-slate-50">
       <td class="p-3"><input type="checkbox" class="chk-folio" value="${t.id}" onchange="actualizarContadorSeleccionados()"></td>
       <td class="p-3 font-bold text-guinda">${t.Folio || ""}</td>
-      <td class="p-3 text-slate-500">${t.FechaRecepcion || ""}</td>
+      <td class="p-3 text-slate-500">${formatearFechaExcel(t.FechaRecepcion)}</td>
       <td class="p-3 font-mono">${t.Boleta || ""}</td>
       <td class="p-3 font-medium">${t.NombreAlumno || ""}</td>
       <td class="p-3">${t.Tramite || ""}</td>
@@ -266,7 +277,7 @@ window.importarExcelComision = async (event) => {
     const folio = String(row.Folio || "").trim();
     if (!folio || foliosExistentes.has(folio)) return;
 
-    foliosExistentes.add(folio); // Evita duplicados dentro del mismo Excel
+    foliosExistentes.add(folio);
     registrosNuevos.push({
       Folio: folio,
       FechaRecepcion: limpiar(row.FechaRecepcion || row.MarcaTemporal, new Date().toLocaleDateString("es-MX")),
@@ -288,7 +299,6 @@ window.importarExcelComision = async (event) => {
     return;
   }
 
-  // Enviar en lotes de 450 para respetar el límite de 500 operaciones de Firestore
   const TAMANO_LOTE = 450;
   for (let i = 0; i < registrosNuevos.length; i += TAMANO_LOTE) {
     const bloque = registrosNuevos.slice(i, i + TAMANO_LOTE);
