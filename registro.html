@@ -60,29 +60,30 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="space-y-4">
           <div>
             <label class="block text-xs font-bold text-slate-600 mb-1">Programa Académico *</label>
             <select id="regPrograma" required class="w-full px-3 py-2 border rounded-lg bg-white">
-              <option value="">-- Selecciona tu carrera --</option>
+              <option value="">-- Selecciona tu programa académico --</option>
               <option value="Contador Público">Contador Público</option>
               <option value="Licenciatura en Relaciones Comerciales">Licenciatura en Relaciones Comerciales</option>
-              <option value="Licenciatura en Negocios Internacionales">Licenciatura en Negocios Internacionales</option>
               <option value="Licenciatura en Administración y Desarrollo Empresarial">Licenciatura en Administración y Desarrollo Empresarial</option>
-              <option value="Licenciatura en Comercio Internacional">Licenciatura en Comercio Internacional</option>
+              <option value="Licenciatura en Negocios Internacionales">Licenciatura en Negocios Internacionales</option>
+              <option value="Licenciatura en Negocios Digitales">Licenciatura en Negocios Digitales</option>
+              <option value="Licenciatura en Mercadotecnia Digital">Licenciatura en Mercadotecnia Digital</option>
+              <option value="Licenciatura en Comercio Internacional (SADE)">Licenciatura en Comercio Internacional (SADE)</option>
             </select>
           </div>
           <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Trámite Solicitado *</label>
+            <label class="block text-xs font-bold text-slate-600 mb-0.5">Documento Requerido *</label>
+            <p class="text-[11px] text-amber-700 font-semibold mb-1.5">REVISA EL TIEMPO DE ENTREGA</p>
             <select id="regTramite" required class="w-full px-3 py-2 border rounded-lg bg-white">
-              <option value="">-- Selecciona el trámite --</option>
-              <option value="Boleta Certificada de 3 firmas (Carta Pasante). Tiempo de entrega de 20 a 70 días hábiles">Boleta Certificada de 3 firmas (Carta Pasante)</option>
-              <option value="Boleta Global Certificada">Boleta Global Certificada</option>
-              <option value="Boleta Departamental">Boleta Departamental</option>
-              <option value="Constancia de Estudios">Constancia de Estudios</option>
-              <option value="Constancia de Créditos">Constancia de Créditos</option>
-              <option value="Dictamen COSIE">Dictamen COSIE</option>
-              <option value="Otro Trámite Escolar">Otro Trámite Escolar</option>
+              <option value="">-- Selecciona el documento requerido --</option>
+              <option value="Boleta Certificada de 3 firmas (Carta Pasante). Tiempo de entrega de 20 a 70 días hábiles">Boleta Certificada de 3 firmas (Carta Pasante). Tiempo de entrega de 20 a 70 días hábiles</option>
+              <option value="Boleta Certificada de 3 firmas (Certificado Parcial). Tiempo de entrega de 20 a 70 días hábiles">Boleta Certificada de 3 firmas (Certificado Parcial). Tiempo de entrega de 20 a 70 días hábiles</option>
+              <option value="Boleta Certificada de 3 firmas (Maestría). Tiempo de entrega de 20 a 70 días hábiles">Boleta Certificada de 3 firmas (Maestría). Tiempo de entrega de 20 a 70 días hábiles</option>
+              <option value="Boleta Certificada de 3 firmas (Carrera subsecuente). Tiempo de entrega de 20 a 70 días hábiles">Boleta Certificada de 3 firmas (Carrera subsecuente). Tiempo de entrega de 20 a 70 días hábiles</option>
+              <option value="Boleta Certificada de 3 firmas (Carrera simultanea). Tiempo de entrega de 20 a 70 días hábiles">Boleta Certificada de 3 firmas (Carrera simultanea). Tiempo de entrega de 20 a 70 días hábiles</option>
             </select>
           </div>
         </div>
@@ -176,29 +177,4 @@
 
       let resultados = [];
       if (val.startsWith("TR-") || val.startsWith("INT-")) {
-        const snap = await getDoc(doc(db, "tramites", val));
-        if (snap.exists()) resultados.push(snap.data());
-      } else {
-        const q = query(collection(db, "tramites"), where("Boleta", "==", val));
-        const querySnap = await getDocs(q);
-        querySnap.forEach(d => resultados.push(d.data()));
-      }
-
-      if (resultados.length === 0) {
-        divRes.innerHTML = '<p class="text-xs text-red-600 font-semibold">No se encontraron trámites con ese Folio o Boleta.</p>';
-        return;
-      }
-
-      divRes.innerHTML = resultados.map(r => `
-        <div class="p-3 bg-slate-50 border rounded-lg flex flex-wrap justify-between items-center gap-2 text-xs">
-          <div>
-            <span class="font-bold text-guinda">${r.Folio}</span> • <span class="font-semibold">${r.Tramite}</span>
-            <div class="text-slate-500">${r.NombreAlumno} (${r.FechaRecepcion})</div>
-          </div>
-          <span class="px-3 py-1 rounded-full font-bold bg-blue-100 text-blue-800">${r.Estatus}</span>
-        </div>
-      `).join("");
-    };
-  </script>
-</body>
-</html>
+        const
