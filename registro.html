@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ventanilla Virtual de Trámites - ESCA Santo Tomás</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root { --guinda: #6B1434; --guinda-dark: #4D0D24; }
+    .bg-guinda { background-color: var(--guinda); }
+    .bg-guinda:hover { background-color: var(--guinda-dark); }
+    .text-guinda { color: var(--guinda); }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen flex flex-col">
+
+  <header class="bg-guinda text-white py-5 px-4 shadow-md text-center">
+    <h1 class="text-xl font-bold tracking-wide">ESCA SANTO TOMÁS • IPN</h1>
+    <p class="text-xs opacity-90 mt-1">Departamento de Gestión Escolar • Solicitud y Seguimiento de Trámites</p>
+  </header>
+
+  <main class="max-w-3xl w-full mx-auto px-4 py-6 space-y-6 flex-1">
+
+    <!-- BLOQUE 1: CONSULTA DE ESTATUS EN VIVO -->
+    <section class="bg-white rounded-xl shadow-sm p-5 border-t-4 border-[#6B1434]">
+      <h2 class="font-bold text-base text-guinda mb-1">🔍 Consulta el Estatus de tu Trámite</h2>
+      <p class="text-xs text-slate-500 mb-3">Ingresa tu número de Folio (ej. TR-2026-8997) o tu número de Boleta.</p>
+      <div class="flex gap-2">
+        <input type="text" id="txtBuscarAlumno" placeholder="Folio o Boleta..." class="flex-1 px-3 py-2 border rounded-lg text-sm uppercase">
+        <button onclick="consultarEstatus()" class="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-lg text-sm font-bold">Consultar</button>
+      </div>
+      <div id="resultadoConsulta" class="mt-4 hidden space-y-2"></div>
+    </section>
+
+    <!-- BLOQUE 2: NUEVA SOLICITUD DE TRÁMITE -->
+    <section class="bg-white rounded-xl shadow-sm p-6">
+      <h2 class="font-bold text-base text-guinda mb-1">📝 Registrar Nueva Solicitud</h2>
+      <p class="text-xs text-slate-500 mb-4">Completa tus datos correctamente. Al finalizar recibirás tu folio de seguimiento inmediato.</p>
+
+      <form id="formNuevoTramite" class="space-y-4 text-sm">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Boleta (10 dígitos) *</label>
+            <input type="text" id="regBoleta" required maxlength="12" placeholder="Ej. 2023401234" class="w-full px-3 py-2 border rounded-lg">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Nombre Completo (Iniciando por Apellidos) *</label>
+            <input type="text" id="regNombre" required placeholder="PÉREZ LÓPEZ JUAN" class="w-full px-3 py-2 border rounded-lg uppercase">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Correo Electrónico (donde recibirás tu documento) *</label>
+            <input type="email" id="regCorreo" required placeholder="alumno@alumno.ipn.mx" class="w-full px-3 py-2 border rounded-lg">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Teléfono de Contacto *</label>
+            <input type="tel" id="regTelefono" required placeholder="5512345678" class="w-full px-3 py-2 border rounded-lg">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Programa Académico *</label>
+            <select id="regPrograma" required class="w-full px-3 py-2 border rounded-lg bg-white">
+              <option value="">-- Selecciona tu carrera --</option>
+              <option value="Contador Público">Contador Público</option>
+              <option value="Licenciatura en Relaciones Comerciales">Licenciatura en Relaciones Comerciales</option>
+              <option value="Licenciatura en Negocios Internacionales">Licenciatura en Negocios Internacionales</option>
+              <option value="Licenciatura en Administración y Desarrollo Empresarial">Licenciatura en Administración y Desarrollo Empresarial</option>
+              <option value="Licenciatura en Comercio Internacional">Licenciatura en Comercio Internacional</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Trámite Solicitado *</label>
+            <select id="regTramite" required class="w-full px-3 py-2 border rounded-lg bg-white">
+              <option value="">-- Selecciona el trámite --</option>
+              <option value="Boleta Certificada de 3 firmas (Carta Pasante). Tiempo de entrega de 20 a 70 días hábiles">Boleta Certificada de 3 firmas (Carta Pasante)</option>
+              <option value="Boleta Global Certificada">Boleta Global Certificada</option>
+              <option value="Boleta Departamental">Boleta Departamental</option>
+              <option value="Constancia de Estudios">Constancia de Estudios</option>
+              <option value="Constancia de Créditos">Constancia de Créditos</option>
+              <option value="Dictamen COSIE">Dictamen COSIE</option>
+              <option value="Otro Trámite Escolar">Otro Trámite Escolar</option>
+            </select>
+          </div>
+        </div>
+
+        <button type="submit" id="btnEnviarSolicitud" class="w-full bg-guinda text-white font-bold py-2.5 rounded-lg transition">
+          Generar Folio de Solicitud
+        </button>
+      </form>
+
+      <!-- Comprobante generado al instante -->
+      <div id="comprobanteExito" class="hidden mt-5 p-4 bg-emerald-50 border border-emerald-300 rounded-lg text-center space-y-2">
+        <div class="text-emerald-800 font-bold text-base">✅ ¡Solicitud Registrada Exitosamente!</div>
+        <p class="text-xs text-slate-600">Guarda tu número de folio para dar seguimiento en esta misma página:</p>
+        <div id="folioGeneradoTexto" class="text-2xl font-extrabold text-guinda tracking-wider">TR-2026-8997</div>
+      </div>
+    </section>
+
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { getFirestore, doc, getDoc, collection, query, where, getDocs, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyC4PklhwR5Tfko4MiCfhxliC2WhDbcF2iw",
+      authDomain: "gestion-tramites-escast.firebaseapp.com",
+      projectId: "gestion-tramites-escast",
+      storageBucket: "gestion-tramites-escast.firebasestorage.app",
+      messagingSenderId: "67048187205",
+      appId: "1:67048187205:web:1b521b4b02cfa33e194a2c",
+      measurementId: "G-4L86J5VY3J"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    // Registrar nuevo trámite con folio consecutivo seguro
+    document.getElementById("formNuevoTramite").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("btnEnviarSolicitud");
+      btn.disabled = true;
+      btn.textContent = "Generando folio...";
+
+      try {
+        const contadorRef = doc(db, "configuracion", "contador");
+        const nuevoFolio = await runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(contadorRef);
+          const actual = snap.exists() ? (snap.data().ultimoTR || 8996) : 8996;
+          const siguiente = actual + 1;
+          transaction.set(contadorRef, { ultimoTR: siguiente }, { merge: true });
+
+          const folioFormateado = "TR-2026-" + String(siguiente).padStart(4, "0");
+          const nuevoDocRef = doc(db, "tramites", folioFormateado);
+
+          transaction.set(nuevoDocRef, {
+            Folio: folioFormateado,
+            FechaRecepcion: new Date().toLocaleDateString("es-MX"),
+            Boleta: document.getElementById("regBoleta").value.trim(),
+            NombreAlumno: document.getElementById("regNombre").value.trim().toUpperCase(),
+            Correo: document.getElementById("regCorreo").value.trim().toLowerCase(),
+            Telefono: document.getElementById("regTelefono").value.trim(),
+            Programa: document.getElementById("regPrograma").value,
+            Tramite: document.getElementById("regTramite").value,
+            Estatus: "Recibido",
+            Responsable: "Sin Asignar",
+            Notificado: false
+          });
+
+          return folioFormateado;
+        });
+
+        document.getElementById("folioGeneradoTexto").textContent = nuevoFolio;
+        document.getElementById("comprobanteExito").classList.remove("hidden");
+        document.getElementById("formNuevoTramite").reset();
+      } catch (err) {
+        alert("No se pudo registrar la solicitud: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Generar Folio de Solicitud";
+      }
+    });
+
+    // Consultar estatus por Folio o Boleta
+    window.consultarEstatus = async () => {
+      const val = document.getElementById("txtBuscarAlumno").value.trim().toUpperCase();
+      const divRes = document.getElementById("resultadoConsulta");
+      if (!val) return;
+
+      divRes.classList.remove("hidden");
+      divRes.innerHTML = '<p class="text-xs text-slate-500">Buscando...</p>';
+
+      let resultados = [];
+      if (val.startsWith("TR-") || val.startsWith("INT-")) {
+        const snap = await getDoc(doc(db, "tramites", val));
+        if (snap.exists()) resultados.push(snap.data());
+      } else {
+        const q = query(collection(db, "tramites"), where("Boleta", "==", val));
+        const querySnap = await getDocs(q);
+        querySnap.forEach(d => resultados.push(d.data()));
+      }
+
+      if (resultados.length === 0) {
+        divRes.innerHTML = '<p class="text-xs text-red-600 font-semibold">No se encontraron trámites con ese Folio o Boleta.</p>';
+        return;
+      }
+
+      divRes.innerHTML = resultados.map(r => `
+        <div class="p-3 bg-slate-50 border rounded-lg flex flex-wrap justify-between items-center gap-2 text-xs">
+          <div>
+            <span class="font-bold text-guinda">${r.Folio}</span> • <span class="font-semibold">${r.Tramite}</span>
+            <div class="text-slate-500">${r.NombreAlumno} (${r.FechaRecepcion})</div>
+          </div>
+          <span class="px-3 py-1 rounded-full font-bold bg-blue-100 text-blue-800">${r.Estatus}</span>
+        </div>
+      `).join("");
+    };
+  </script>
+</body>
+</html>
