@@ -251,7 +251,7 @@ window.aplicarAsignacionLote = async () => {
   await cargarTramites();
 };
 
-// --- IMPORTADOR DIRECTO DE EXCEL ---
+// --- IMPORTADOR DIRECTO DE EXCEL (SOPORTA MILES DE REGISTROS EN BLOQUES DE 450) ---
 window.importarExcelComision = async (event) => {
   const file = event.target.files[0];
   if (!file) return;
@@ -262,19 +262,17 @@ window.importarExcelComision = async (event) => {
   const filas = XLSX.utils.sheet_to_json(hoja);
 
   const foliosExistentes = new Set(todosLosTramites.map(t => String(t.Folio).trim()));
-  let batch = writeBatch(db);
-  let nuevos = 0;
+  const limpiar = (val, def = "") => (!val || String(val).trim() === "(vacío)") ? def : String(val).trim();
 
+  const registrosNuevos = [];
   filas.forEach(row => {
     const folio = String(row.Folio || "").trim();
     if (!folio || foliosExistentes.has(folio)) return;
 
-    const limpiar = (val, def = "") => (!val || String(val).trim() === "(vacío)") ? def : String(val).trim();
-
-    const ref = doc(db, "tramites", folio);
-    batch.set(ref, {
+    foliosExistentes.add(folio); // Evita duplicados dentro del mismo Excel
+    registrosNuevos.push({
       Folio: folio,
-      FechaRecepcion: limpiar(row.MarcaTemporal, new Date().toLocaleDateString("es-MX")),
+      FechaRecepcion: limpiar(row.FechaRecepcion || row.MarcaTemporal, new Date().toLocaleDateString("es-MX")),
       Boleta: limpiar(row.Boleta),
       NombreAlumno: limpiar(row.NombreAlumno).toUpperCase(),
       Correo: limpiar(row.Correo).toLowerCase(),
@@ -283,19 +281,30 @@ window.importarExcelComision = async (event) => {
       Estatus: limpiar(row.Estatus, "Recibido"),
       Responsable: limpiar(row.Responsable, "Sin Asignar"),
       Telefono: limpiar(row.Telefono),
-      Notificado: false
+      Notificado: limpiar(row.Estatus) === "Enviado"
     });
-    nuevos++;
   });
 
-  if (nuevos > 0) {
-    await batch.commit();
-    alert(`Se importaron ${nuevos} folios nuevos correctamente.`);
-    await cargarTramites();
-  } else {
+  if (registrosNuevos.length === 0) {
     alert("No se encontraron folios nuevos en el archivo (todos ya existían).");
+    event.target.value = "";
+    return;
   }
+
+  // Enviar en lotes de 450 para respetar el límite de 500 operaciones de Firestore
+  const TAMANO_LOTE = 450;
+  for (let i = 0; i < registrosNuevos.length; i += TAMANO_LOTE) {
+    const bloque = registrosNuevos.slice(i, i + TAMANO_LOTE);
+    const batch = writeBatch(db);
+    bloque.forEach(reg => {
+      batch.set(doc(db, "tramites", reg.Folio), reg);
+    });
+    await batch.commit();
+  }
+
+  alert(`Se importaron ${registrosNuevos.length} folios nuevos correctamente.`);
   event.target.value = "";
+  await cargarTramites();
 };
 
 // --- NOTIFICAR TRÁMITES LISTOS ---
