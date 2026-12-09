@@ -314,17 +314,26 @@ window.importarExcelComision = async (event) => {
   await cargarTramites();
 };
 
-// --- NOTIFICAR TRÁMITES LISTOS ---
+// --- NOTIFICAR TRÁMITES LISTOS (SOPORTA SELECCIÓN MANUAL O ENVÍO MASIVO) ---
 window.notificarTramitesListos = async () => {
-  const listos = todosLosTramites.filter(t => t.Estatus === "Listo para Enviar" && !t.Notificado);
-  if (listos.length === 0) return alert("No hay trámites en estatus 'Listo para Enviar' pendientes de correo.");
+  const seleccionadosIds = Array.from(document.querySelectorAll(".chk-folio:checked")).map(c => c.value);
+  let aProcesar = [];
 
-  if (!confirm(`Se enviarán a procesar ${listos.length} trámites 'Listo para Enviar' (los INT- en bloque a mllamase@ipn.mx y los TR- a cada alumno). ¿Continuar?`)) return;
+  if (seleccionadosIds.length > 0) {
+    // Si marcaste casillas, procesar únicamente esos folios seleccionados
+    aProcesar = todosLosTramites.filter(t => seleccionadosIds.includes(t.id));
+    if (!confirm(`Se enviarán a procesar únicamente los ${aProcesar.length} trámite(s) seleccionado(s). ¿Continuar?`)) return;
+  } else {
+    // Si no marcaste ninguno, tomar todos los que tengan estatus "Listo para Enviar"
+    aProcesar = todosLosTramites.filter(t => t.Estatus === "Listo para Enviar" && !t.Notificado);
+    if (aProcesar.length === 0) return alert("No hay trámites seleccionados ni en estatus 'Listo para Enviar' pendientes de correo.");
+    if (!confirm(`No marcaste ningún folio en específico. ¿Deseas procesar TODOS los ${aProcesar.length} trámites en estatus 'Listo para Enviar'?`)) return;
+  }
 
   try {
     const resp = await fetch(URL_PUENTE_APPS_SCRIPT, {
       method: "POST",
-      body: JSON.stringify({ accion: "notificarListos", tramites: listos })
+      body: JSON.stringify({ accion: "notificarListos", tramites: aProcesar })
     });
     const resultado = await resp.json();
 
