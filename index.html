@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Control de Trámites Escolares - ESCA Santo Tomás</title>
+  <!-- Tailwind CSS para diseño limpio y rápido -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS para leer archivos Excel (.xlsx) directamente en el navegador -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <style>
+    :root { --guinda: #6B1434; --guinda-dark: #4D0D24; }
+    .bg-guinda { background-color: var(--guinda); }
+    .bg-guinda:hover { background-color: var(--guinda-dark); }
+    .text-guinda { color: var(--guinda); }
+    .border-guinda { border-color: var(--guinda); }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans">
+
+  <!-- PANTALLA DE INICIO DE SESIÓN -->
+  <div id="vistaLogin" class="min-h-screen flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-lg max-w-md w-full overflow-hidden">
+      <div class="bg-guinda text-white p-6 text-center">
+        <h1 class="text-xl font-bold tracking-wide">ESCA SANTO TOMÁS - IPN</h1>
+        <p class="text-xs opacity-90 mt-1">Departamento de Gestión Escolar • Control de Trámites</p>
+      </div>
+      <form id="formLogin" class="p-6 space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-600 uppercase mb-1">Correo Institucional / Usuario</label>
+          <input type="email" id="loginEmail" required class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:border-guinda" placeholder="usuario@ipn.mx">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 uppercase mb-1">Contraseña</label>
+          <input type="password" id="loginPass" required class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:border-guinda" placeholder="••••••••">
+        </div>
+        <div id="loginError" class="text-red-600 text-xs font-semibold hidden"></div>
+        <button type="submit" class="w-full bg-guinda text-white font-bold py-2.5 rounded-lg transition">Ingresar al Sistema</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- PANEL PRINCIPAL (OCULTO HASTA INICIAR SESIÓN) -->
+  <div id="vistaApp" class="hidden min-h-screen flex flex-col">
+    <!-- Barra Superior -->
+    <header class="bg-guinda text-white shadow-md px-6 py-3 flex flex-wrap justify-between items-center gap-4">
+      <div>
+        <h1 class="font-bold text-lg">Gestión Escolar • Control de Trámites</h1>
+        <p class="text-xs opacity-85" id="infoUsuarioActivo">Cargando perfil...</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <button onclick="cargarTramites()" class="bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded text-xs font-semibold">↻ Actualizar</button>
+        <button onclick="cerrarSesion()" class="bg-red-900/60 hover:bg-red-900 px-3 py-1.5 rounded text-xs font-semibold">Cerrar Sesión</button>
+      </div>
+    </header>
+
+    <!-- Indicadores Rápidos -->
+    <section class="max-w-7xl w-full mx-auto px-4 pt-5 grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div class="bg-white p-3 rounded-lg shadow-sm border-l-4 border-slate-400">
+        <div class="text-xs text-slate-500 font-semibold">Total Activos</div>
+        <div id="statTotal" class="text-2xl font-bold">0</div>
+      </div>
+      <div class="bg-white p-3 rounded-lg shadow-sm border-l-4 border-amber-500">
+        <div class="text-xs text-slate-500 font-semibold">Recibidos</div>
+        <div id="statRecibido" class="text-2xl font-bold text-amber-600">0</div>
+      </div>
+      <div class="bg-white p-3 rounded-lg shadow-sm border-l-4 border-blue-500">
+        <div class="text-xs text-slate-500 font-semibold">En Revisión</div>
+        <div id="statRevision" class="text-2xl font-bold text-blue-600">0</div>
+      </div>
+      <div class="bg-white p-3 rounded-lg shadow-sm border-l-4 border-emerald-500">
+        <div class="text-xs text-slate-500 font-semibold">Listos para Enviar</div>
+        <div id="statListo" class="text-2xl font-bold text-emerald-600">0</div>
+      </div>
+      <div class="bg-white p-3 rounded-lg shadow-sm border-l-4 border-purple-500">
+        <div class="text-xs text-slate-500 font-semibold">Enviados</div>
+        <div id="statEnviado" class="text-2xl font-bold text-purple-600">0</div>
+      </div>
+    </section>
+
+    <!-- Barra de Herramientas y Acciones Masivas -->
+    <section class="max-w-7xl w-full mx-auto px-4 pt-4">
+      <div class="bg-white p-4 rounded-lg shadow-sm space-y-4">
+        
+        <!-- Fila 1: Filtros de búsqueda -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Buscar (Folio, Boleta o Nombre)</label>
+            <input type="text" id="filtroTexto" oninput="renderizarTabla()" placeholder="Ej. 2023404477 o TR-2026..." class="w-full px-3 py-1.5 border rounded text-sm">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Filtrar por Kardista / Responsable</label>
+            <select id="filtroKardista" onchange="renderizarTabla()" class="w-full px-3 py-1.5 border rounded text-sm">
+              <option value="">-- Todos los responsables --</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Filtrar por Estatus</label>
+            <select id="filtroEstatus" onchange="renderizarTabla()" class="w-full px-3 py-1.5 border rounded text-sm">
+              <option value="ACTIVOS">Todos los activos (Ocultar Enviados)</option>
+              <option value="">Todos (Incluir Enviados)</option>
+              <option value="Recibido">Recibido</option>
+              <option value="En Revisión">En Revisión</option>
+              <option value="En Firma">En Firma</option>
+              <option value="Con Observaciones">Con Observaciones</option>
+              <option value="Listo para Enviar">Listo para Enviar</option>
+              <option value="Enviado">Enviado</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Tipo de Folio</label>
+            <select id="filtroTipo" onchange="renderizarTabla()" class="w-full px-3 py-1.5 border rounded text-sm">
+              <option value="">Todos (TR- e INT-)</option>
+              <option value="TR-">Externos (TR-)</option>
+              <option value="INT-">Internos Comisión (INT-)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Fila 2: Acciones en Lote sobre los checkboxes seleccionados -->
+        <div class="pt-3 border-t flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-3 rounded">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-bold text-slate-700" id="contadorSeleccionados">0 seleccionados:</span>
+            
+            <!-- Cambiar Estatus en Lote -->
+            <select id="accionNuevoEstatus" class="px-2.5 py-1.5 border rounded text-xs bg-white">
+              <option value="">-- Cambiar estatus a... --</option>
+              <option value="Recibido">Recibido</option>
+              <option value="En Revisión">En Revisión</option>
+              <option value="En Firma">En Firma</option>
+              <option value="Con Observaciones">Con Observaciones</option>
+              <option value="Listo para Enviar">Listo para Enviar</option>
+              <option value="Enviado">Enviado</option>
+              <option value="Cancelado">Cancelado</option>
+            </select>
+            <button onclick="aplicarCambioEstatusLote()" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded text-xs font-bold">Aplicar Estatus</button>
+
+            <!-- Asignar Kardista en Lote (Visible para Admin) -->
+            <div id="bloqueAsignarAdmin" class="flex items-center gap-2 ml-2 pl-2 border-l">
+              <select id="accionNuevoKardista" class="px-2.5 py-1.5 border rounded text-xs bg-white">
+                <option value="">-- Asignar a kardista... --</option>
+              </select>
+              <button onclick="aplicarAsignacionLote()" class="bg-slate-700 hover:bg-slate-800 text-white px-3 py-1.5 rounded text-xs font-bold">Asignar</button>
+            </div>
+          </div>
+
+          <!-- Botones Administrativos (Importar Excel y Notificar Listos) -->
+          <div id="bloqueBotonesAdmin" class="flex flex-wrap items-center gap-2">
+            <label class="cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded text-xs font-bold">
+              📥 Importar Excel Comisión
+              <input type="file" id="inputExcelComision" accept=".xlsx, .xls" class="hidden" onchange="importarExcelComision(event)">
+            </label>
+            <button onclick="notificarTramitesListos()" class="bg-guinda text-white px-3 py-1.5 rounded text-xs font-bold">
+              ✉️ Notificar Trámites Listos
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- Tabla Principal de Trámites -->
+    <main class="max-w-7xl w-full mx-auto px-4 py-4 flex-1">
+      <div class="bg-white rounded-lg shadow-sm overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-200 text-slate-700 uppercase">
+              <th class="p-3 w-8"><input type="checkbox" id="chkTodos" onclick="toggleSeleccionarTodos(this)"></th>
+              <th class="p-3">Folio</th>
+              <th class="p-3">Fecha</th>
+              <th class="p-3">Boleta</th>
+              <th class="p-3">Alumno</th>
+              <th class="p-3">Trámite</th>
+              <th class="p-3">Responsable</th>
+              <th class="p-3">Estatus</th>
+            </tr>
+          </thead>
+          <tbody id="cuerpoTabla" class="divide-y divide-slate-200">
+            <tr><td colspan="8" class="p-6 text-center text-slate-500">Cargando registros...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+
+  <!-- Lógica de Firebase y Operación -->
+  <script type="module" src="app.js"></script>
+</body>
+</html>
