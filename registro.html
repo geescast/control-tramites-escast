@@ -21,7 +21,7 @@
 
   <main class="max-w-3xl w-full mx-auto px-4 py-6 space-y-6 flex-1">
 
-    <!-- BLOQUE 1: CONSULTA DE ESTATUS EN VIVO -->
+    <!-- BLOQUE 1: CONSULTA DE ESTATUS Y ENTREGA DE DOCUMENTOS EXTRAS -->
     <section class="bg-white rounded-xl shadow-sm p-5 border-t-4 border-[#6B1434]">
       <h2 class="font-bold text-base text-guinda mb-1">🔍 Consulta el Estatus de tu Trámite</h2>
       <p class="text-xs text-slate-500 mb-3">Ingresa tu número de Folio (ej. TR-2026-8997) o tu número de Boleta.</p>
@@ -29,11 +29,18 @@
         <input type="text" id="txtBuscarAlumno" placeholder="Folio o Boleta..." class="flex-1 px-3 py-2 border rounded-lg text-sm uppercase">
         <button onclick="consultarEstatus()" class="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-lg text-sm font-bold">Consultar</button>
       </div>
-      <div id="resultadoConsulta" class="mt-4 hidden space-y-2"></div>
+      <div id="resultadoConsulta" class="mt-4 hidden space-y-3"></div>
+    </section>
+
+    <!-- AVISO DE CIERRE VACACIONAL (OCULTO CUANDO LA VENTANILLA ESTÁ ABIERTA) -->
+    <section id="avisoVacaciones" class="hidden bg-amber-50 border-l-4 border-amber-600 rounded-xl shadow-sm p-6 text-center space-y-2">
+      <div class="text-2xl">🏖️</div>
+      <h2 class="font-bold text-base text-amber-900">Ventanilla de Nuevas Solicitudes Temporalmente Cerrada</h2>
+      <p id="textoAvisoVacaciones" class="text-sm text-amber-800"></p>
     </section>
 
     <!-- BLOQUE 2: NUEVA SOLICITUD DE TRÁMITE -->
-    <section class="bg-white rounded-xl shadow-sm p-6">
+    <section id="seccionNuevaSolicitud" class="bg-white rounded-xl shadow-sm p-6">
       <h2 class="font-bold text-base text-guinda mb-1">📝 Registrar Nueva Solicitud</h2>
       <p class="text-xs text-slate-500 mb-4">Completa tus datos y adjunta el requisito digitalizado en formato PDF (máximo 5 MB).</p>
 
@@ -113,7 +120,7 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import { getFirestore, doc, getDoc, collection, query, where, getDocs, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { getFirestore, doc, getDoc, updateDoc, collection, query, where, getDocs, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyC4PklhwR5Tfko4MiCfhxliC2WhDbcF2iw",
@@ -130,9 +137,22 @@
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
 
+    // Verificar si la ventanilla está cerrada por vacaciones
+    (async () => {
+      try {
+        const snap = await getDoc(doc(db, "configuracion", "ventanilla"));
+        if (snap.exists() && snap.data().abierta === false) {
+          document.getElementById("seccionNuevaSolicitud").classList.add("hidden");
+          document.getElementById("avisoVacaciones").classList.remove("hidden");
+          document.getElementById("textoAvisoVacaciones").textContent =
+            snap.data().mensajeCierre || "Recepción de solicitudes suspendida por periodo vacacional.";
+        }
+      } catch (e) {}
+    })();
+
     const MAPA_REQUISITOS = {
       "Boleta Certificada de 3 firmas (Carta Pasante). Tiempo de entrega de 20 a 70 días hábiles": {
-        etiqueta: "No Adeudo Bibliotecario",
+        etiqueta: "NoAdeudoBibliotecario",
         titulo: "📎 Sube tu Constancia de No Adeudo Bibliotecario (PDF) *",
         descripcion: "Documento obligatorio para solicitar Boleta Certificada para Carta Pasante."
       },
@@ -203,7 +223,6 @@
       btn.textContent = "Subiendo documento y generando folio...";
 
       try {
-        // 1. Generar el siguiente folio consecutivo
         const contadorRef = doc(db, "configuracion", "contador");
         const nuevoFolio = await runTransaction(db, async (transaction) => {
           const snap = await transaction.get(contadorRef);
@@ -213,7 +232,6 @@
           return "TR-2026-" + String(siguiente).padStart(4, "0");
         });
 
-        // 2. Subir el archivo requisito a Google Drive vía Apps Script
         let urlDocumentoDrive = "";
         let nombreDocumentoDrive = "";
 
@@ -238,7 +256,6 @@
           nombreDocumentoDrive = resDrive.nombreArchivo;
         }
 
-        // 3. Guardar registro en Firestore con el enlace al requisito
         const nuevoDocRef = doc(db, "tramites", nuevoFolio);
         await runTransaction(db, async (transaction) => {
           transaction.set(nuevoDocRef, {
@@ -270,6 +287,7 @@
       }
     });
 
+    // Consultar estatus y permitir subir documento extra si tiene observaciones
     window.consultarEstatus = async () => {
       const val = document.getElementById("txtBuscarAlumno").value.trim().toUpperCase();
       const divRes = document.getElementById("resultadoConsulta");
@@ -293,15 +311,74 @@
         return;
       }
 
-      divRes.innerHTML = resultados.map(r => `
-        <div class="p-3 bg-slate-50 border rounded-lg flex flex-wrap justify-between items-center gap-2 text-xs">
-          <div>
-            <span class="font-bold text-guinda">${r.Folio}</span> • <span class="font-semibold">${r.Tramite}</span>
-            <div class="text-slate-500">${r.NombreAlumno} (${r.FechaRecepcion})</div>
+      divRes.innerHTML = resultados.map(r => {
+        const bloqueExtra = r.Estatus === "Con Observaciones" ? `
+          <div class="mt-3 pt-3 border-t border-red-200 bg-red-50 p-3 rounded-lg space-y-2">
+            <div class="text-xs font-bold text-red-800">⚠️ Documento adicional / corrección solicitada:</div>
+            <p class="text-xs text-red-700">${r.Observacion || "Por favor adjunta el documento adicional solicitado por tu kardista."}</p>
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="file" id="fileExtra_${r.Folio}" accept="application/pdf" class="text-xs">
+              <button onclick="subirDocumentoExtra('${r.Folio}', '${r.Boleta || ""}')" id="btnExtra_${r.Folio}" class="bg-guinda text-white px-3 py-1.5 rounded text-xs font-bold">
+                Subir PDF Solicitado
+              </button>
+            </div>
           </div>
-          <span class="px-3 py-1 rounded-full font-bold bg-blue-100 text-blue-800">${r.Estatus}</span>
-        </div>
-      `).join("");
+        ` : "";
+
+        return `
+          <div class="p-3 bg-slate-50 border rounded-lg text-xs">
+            <div class="flex flex-wrap justify-between items-center gap-2">
+              <div>
+                <span class="font-bold text-guinda">${r.Folio}</span> • <span class="font-semibold">${r.Tramite}</span>
+                <div class="text-slate-500">${r.NombreAlumno} (${r.FechaRecepcion})</div>
+              </div>
+              <span class="px-3 py-1 rounded-full font-bold ${r.Estatus === 'Con Observaciones' ? 'bg-red-100 text-red-800' : 'bg-blue-100 text-blue-800'}">${r.Estatus}</span>
+            </div>
+            ${bloqueExtra}
+          </div>
+        `;
+      }).join("");
+    };
+
+    window.subirDocumentoExtra = async (folio, boleta) => {
+      const input = document.getElementById(`fileExtra_${folio}`);
+      const btn = document.getElementById(`btnExtra_${folio}`);
+      const archivo = input.files[0];
+
+      if (!archivo) return alert("Selecciona el archivo PDF antes de subirlo.");
+      if (archivo.size > 5 * 1024 * 1024) return alert("El PDF supera el límite de 5 MB.");
+
+      btn.disabled = true;
+      btn.textContent = "Subiendo...";
+
+      try {
+        const base64 = await archivoABase64(archivo);
+        const nombreFinal = `${folio}_${boleta}_DocumentoExtra.pdf`;
+
+        const resp = await fetch(URL_PUENTE_APPS_SCRIPT, {
+          method: "POST",
+          body: JSON.stringify({
+            accion: "subirRequisito",
+            nombreArchivo: nombreFinal,
+            mimeType: archivo.type,
+            archivoBase64: base64
+          })
+        });
+        const resDrive = await resp.json();
+        if (!resDrive.ok) throw new Error(resDrive.mensaje || "Error al guardar el PDF.");
+
+        await updateDoc(doc(db, "tramites", folio), {
+          DocumentoExtraUrl: resDrive.urlArchivo,
+          Estatus: "En Revisión"
+        });
+
+        alert("Documento recibido correctamente. Tu trámite regresó a 'En Revisión'.");
+        await consultarEstatus();
+      } catch (err) {
+        alert("Error al subir el documento: " + err.message);
+        btn.disabled = false;
+        btn.textContent = "Subir PDF Solicitado";
+      }
     };
   </script>
 </body>
