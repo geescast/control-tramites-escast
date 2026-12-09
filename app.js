@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-import { getFirestore, collection, getDocs, doc, writeBatch, query, orderBy } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+import { getFirestore, collection, getDocs, doc, getDoc, setDoc, writeBatch, query, orderBy } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
 // 1. CONFIGURACIÓN DE FIREBASE
 const firebaseConfig = {
@@ -53,6 +53,7 @@ const db = getFirestore(app);
 
 let todosLosTramites = [];
 let perfilActual = null;
+let estadoVentanilla = { abierta: true, mensajeCierre: "" };
 
 // --- AUTENTICACIÓN ---
 document.getElementById("formLogin").addEventListener("submit", async (e) => {
@@ -85,6 +86,8 @@ onAuthStateChanged(auth, async (user) => {
       document.getElementById("bloqueAsignarAdmin").classList.add("hidden");
       document.getElementById("bloqueBotonesAdmin").classList.add("hidden");
       document.getElementById("filtroKardista").value = perfilActual.nombre;
+    } else {
+      await cargarEstadoVentanilla();
     }
 
     await cargarTramites();
@@ -107,6 +110,44 @@ function inicializarDesplegables() {
     selAsignar.innerHTML += `<option value="${k}">${k}</option>`;
   });
 }
+
+// --- CONTROL DE PERIODO VACACIONAL / VENTANILLA ---
+async function cargarEstadoVentanilla() {
+  const snap = await getDoc(doc(db, "configuracion", "ventanilla"));
+  if (snap.exists()) {
+    estadoVentanilla = snap.data();
+  }
+  actualizarBotonVentanilla();
+}
+
+function actualizarBotonVentanilla() {
+  const btn = document.getElementById("btnToggleVentanilla");
+  if (!btn) return;
+  if (estadoVentanilla.abierta !== false) {
+    btn.className = "bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 rounded text-xs font-bold";
+    btn.textContent = "🟢 Ventanilla Abierta";
+  } else {
+    btn.className = "bg-red-700 hover:bg-red-800 text-white px-3 py-1.5 rounded text-xs font-bold";
+    btn.textContent = "🔴 Cerrada (Vacaciones)";
+  }
+}
+
+window.alternarVentanilla = async () => {
+  const actualmenteAbierta = estadoVentanilla.abierta !== false;
+  if (actualmenteAbierta) {
+    const aviso = prompt(
+      "Escribe el aviso que verán los alumnos durante el cierre vacacional:",
+      "Por periodo vacacional del IPN, la recepción de nuevas solicitudes está temporalmente suspendida. Reanudamos labores el 7 de enero."
+    );
+    if (!aviso) return;
+    estadoVentanilla = { abierta: false, mensajeCierre: aviso.trim() };
+  } else {
+    if (!confirm("¿Deseas REABRIR la ventanilla virtual para que los alumnos registren nuevas solicitudes?")) return;
+    estadoVentanilla = { abierta: true, mensajeCierre: "" };
+  }
+  await setDoc(doc(db, "configuracion", "ventanilla"), estadoVentanilla);
+  actualizarBotonVentanilla();
+};
 
 // --- CARGA DE DATOS DESDE FIRESTORE ---
 window.cargarTramites = async () => {
@@ -182,18 +223,34 @@ window.renderizarTabla = () => {
     return;
   }
 
-  tbody.innerHTML = filtrados.map(t => `
-    <tr class="hover:bg-slate-50">
-      <td class="p-3"><input type="checkbox" class="chk-folio" value="${t.id}" onchange="actualizarContadorSeleccionados()"></td>
-      <td class="p-3 font-bold text-guinda">${t.Folio || ""}</td>
-      <td class="p-3 text-slate-500">${formatearFechaExcel(t.FechaRecepcion)}</td>
-      <td class="p-3 font-mono">${t.Boleta || ""}</td>
-      <td class="p-3 font-medium">${t.NombreAlumno || ""}</td>
-      <td class="p-3">${t.Tramite || ""}</td>
-      <td class="p-3"><span class="px-2 py-0.5 bg-slate-100 rounded border text-slate-700">${t.Responsable || "Sin Asignar"}</span></td>
-      <td class="p-3">${badgeEstatus(t.Estatus)}</td>
-    </tr>
-  `).join("");
+  tbody.innerHTML = filtrados.map(t => {
+    const linkReq = t.RequisitoUrl
+      ? `<a href="${t.RequisitoUrl}" target="_blank" class="inline-block mt-1 mr-1 px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded text-[11px] font-semibold hover:bg-blue-100">📄 Ver Requisito</a>`
+      : "";
+    const linkExtra = t.DocumentoExtraUrl
+      ? `<a href="${t.DocumentoExtraUrl}" target="_blank" class="inline-block mt-1 px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[11px] font-semibold hover:bg-emerald-100">📎 Ver Doc. Extra</a>`
+      : "";
+    const notaObs = t.Observacion
+      ? `<div class="mt-1 text-[11px] text-red-700 bg-red-50 px-2 py-0.5 rounded border border-red-200"><strong>Obs:</strong> ${t.Observacion}</div>`
+      : "";
+
+    return `
+      <tr class="hover:bg-slate-50">
+        <td class="p-3"><input type="checkbox" class="chk-folio" value="${t.id}" onchange="actualizarContadorSeleccionados()"></td>
+        <td class="p-3 font-bold text-guinda whitespace-nowrap">${t.Folio || ""}</td>
+        <td class="p-3 text-slate-500 whitespace-nowrap">${formatearFechaExcel(t.FechaRecepcion)}</td>
+        <td class="p-3 font-mono">${t.Boleta || ""}</td>
+        <td class="p-3 font-medium">${t.NombreAlumno || ""}</td>
+        <td class="p-3">
+          <div>${t.Tramite || ""}</div>
+          <div>${linkReq}${linkExtra}</div>
+          ${notaObs}
+        </td>
+        <td class="p-3"><span class="px-2 py-0.5 bg-slate-100 rounded border text-slate-700 whitespace-nowrap">${t.Responsable || "Sin Asignar"}</span></td>
+        <td class="p-3 whitespace-nowrap">${badgeEstatus(t.Estatus)}</td>
+      </tr>
+    `;
+  }).join("");
 
   actualizarContadorSeleccionados();
 };
@@ -203,7 +260,7 @@ function badgeEstatus(est) {
     "Recibido": "bg-amber-100 text-amber-800",
     "En Revisión": "bg-blue-100 text-blue-800",
     "En Firma": "bg-indigo-100 text-indigo-800",
-    "Con Observaciones": "bg-red-100 text-red-800",
+    "Con Observaciones": "bg-red-100 text-red-800 font-bold",
     "Listo para Enviar": "bg-emerald-100 text-emerald-800 font-bold",
     "Enviado": "bg-purple-100 text-purple-800"
   };
@@ -228,12 +285,22 @@ window.aplicarCambioEstatusLote = async () => {
   if (!nuevoEstatus) return alert("Selecciona el nuevo estatus en el desplegable.");
   if (seleccionados.length === 0) return alert("Marca al menos un folio con la casilla de verificación.");
 
-  if (!confirm(`¿Cambiar el estatus de ${seleccionados.length} folios a "${nuevoEstatus}"?`)) return;
+  let observacionTexto = "";
+  if (nuevoEstatus === "Con Observaciones") {
+    observacionTexto = prompt("Escribe qué documento o corrección debe subir el alumno (ej. 'Subir hoja de asignación firmada'):");
+    if (!observacionTexto) return;
+  } else {
+    if (!confirm(`¿Cambiar el estatus de ${seleccionados.length} folios a "${nuevoEstatus}"?`)) return;
+  }
 
   const batch = writeBatch(db);
   seleccionados.forEach(idDoc => {
     const ref = doc(db, "tramites", idDoc);
-    batch.update(ref, { Estatus: nuevoEstatus });
+    const cambios = { Estatus: nuevoEstatus };
+    if (nuevoEstatus === "Con Observaciones") {
+      cambios.Observacion = observacionTexto.trim();
+    }
+    batch.update(ref, cambios);
   });
 
   await batch.commit();
@@ -259,7 +326,7 @@ window.aplicarAsignacionLote = async () => {
   await cargarTramites();
 };
 
-// --- IMPORTADOR DIRECTO DE EXCEL (SOPORTA MILES DE REGISTROS EN BLOQUES DE 450) ---
+// --- IMPORTADOR DIRECTO DE EXCEL ---
 window.importarExcelComision = async (event) => {
   const file = event.target.files[0];
   if (!file) return;
@@ -314,17 +381,15 @@ window.importarExcelComision = async (event) => {
   await cargarTramites();
 };
 
-// --- NOTIFICAR TRÁMITES LISTOS (SOPORTA SELECCIÓN MANUAL O ENVÍO MASIVO) ---
+// --- NOTIFICAR TRÁMITES LISTOS (SELECCIONADOS O TODOS) ---
 window.notificarTramitesListos = async () => {
   const seleccionadosIds = Array.from(document.querySelectorAll(".chk-folio:checked")).map(c => c.value);
   let aProcesar = [];
 
   if (seleccionadosIds.length > 0) {
-    // Si marcaste casillas, procesar únicamente esos folios seleccionados
     aProcesar = todosLosTramites.filter(t => seleccionadosIds.includes(t.id));
     if (!confirm(`Se enviarán a procesar únicamente los ${aProcesar.length} trámite(s) seleccionado(s). ¿Continuar?`)) return;
   } else {
-    // Si no marcaste ninguno, tomar todos los que tengan estatus "Listo para Enviar"
     aProcesar = todosLosTramites.filter(t => t.Estatus === "Listo para Enviar" && !t.Notificado);
     if (aProcesar.length === 0) return alert("No hay trámites seleccionados ni en estatus 'Listo para Enviar' pendientes de correo.");
     if (!confirm(`No marcaste ningún folio en específico. ¿Deseas procesar TODOS los ${aProcesar.length} trámites en estatus 'Listo para Enviar'?`)) return;
