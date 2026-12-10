@@ -3,207 +3,234 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Control de Trámites Escolares - ESCA Santo Tomás</title>
-  <!-- Tailwind CSS para diseño limpio y rápido -->
+  <title>Gestión de Trámites Escolares - ESCA Santo Tomás</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- SheetJS para leer archivos Excel (.xlsx) directamente en el navegador -->
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <!-- Librería SheetJS para importar archivos Excel (.xlsx) directamente desde el navegador -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
     :root { --guinda: #6B1434; --guinda-dark: #4D0D24; }
     .bg-guinda { background-color: var(--guinda); }
     .bg-guinda:hover { background-color: var(--guinda-dark); }
     .text-guinda { color: var(--guinda); }
-    .border-guinda { border-color: var(--guinda); }
   </style>
 </head>
-<body class="bg-slate-100 text-slate-800 font-sans">
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen flex flex-col">
 
-  <!-- PANTALLA DE INICIO DE SESIÓN -->
-  <div id="vistaLogin" class="min-h-screen flex items-center justify-center p-4">
-    <div class="bg-white rounded-xl shadow-lg max-w-md w-full overflow-hidden">
-      <div class="bg-guinda text-white p-6 text-center">
-        <h1 class="text-xl font-bold tracking-wide">ESCA SANTO TOMÁS - IPN</h1>
-        <p class="text-xs opacity-90 mt-1">Departamento de Gestión Escolar • Control de Trámites</p>
+  <!-- ========================================================= -->
+  <!-- 1. PANTALLA DE INICIO DE SESIÓN                           -->
+  <!-- ========================================================= -->
+  <div id="vistaLogin" class="flex-1 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-lg max-w-md w-full p-8 border-t-4 border-[#6B1434]">
+      <div class="text-center mb-6">
+        <h1 class="text-xl font-bold text-guinda tracking-wide">ESCA SANTO TOMÁS • IPN</h1>
+        <p class="text-xs text-slate-500 mt-1">Departamento de Gestión Escolar • Control de Trámites</p>
       </div>
-      <form id="formLogin" class="p-6 space-y-4">
+
+      <form id="formLogin" class="space-y-4 text-sm">
         <div>
-          <label class="block text-xs font-bold text-slate-600 uppercase mb-1">Correo Institucional / Usuario</label>
-          <input type="email" id="loginEmail" required class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:border-guinda" placeholder="usuario@ipn.mx">
+          <label class="block text-xs font-bold text-slate-600 mb-1">Correo Institucional</label>
+          <input type="email" id="loginEmail" required placeholder="usuario@ipn.mx" class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:border-[#6B1434]">
         </div>
         <div>
-          <label class="block text-xs font-bold text-slate-600 uppercase mb-1">Contraseña</label>
-          <input type="password" id="loginPass" required class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:border-guinda" placeholder="••••••••">
+          <label class="block text-xs font-bold text-slate-600 mb-1">Contraseña</label>
+          <input type="password" id="loginPass" required placeholder="••••••••" class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:border-[#6B1434]">
         </div>
-        <div id="loginError" class="text-red-600 text-xs font-semibold hidden"></div>
-        <button type="submit" class="w-full bg-guinda text-white font-bold py-2.5 rounded-lg transition">Ingresar al Sistema</button>
+        <div id="loginError" class="hidden text-xs text-red-600 bg-red-50 p-2.5 rounded border border-red-200"></div>
+        <button type="submit" class="w-full bg-guinda text-white font-bold py-2.5 rounded-lg transition shadow-sm">
+          Iniciar Sesión
+        </button>
       </form>
     </div>
   </div>
 
-  <!-- PANEL PRINCIPAL (OCULTO HASTA INICIAR SESIÓN) -->
-  <div id="vistaApp" class="hidden min-h-screen flex flex-col">
-    <!-- Barra Superior -->
-    <header class="bg-guinda text-white shadow-md px-6 py-3 flex flex-wrap justify-between items-center gap-4">
+  <!-- ========================================================= -->
+  <!-- 2. PANEL PRINCIPAL DE OPERACIÓN                           -->
+  <!-- ========================================================= -->
+  <div id="vistaApp" class="hidden flex-1 flex flex-col">
+
+    <!-- ENCABEZADO SUPERIOR -->
+    <header class="bg-guinda text-white px-4 py-3 shadow-md flex flex-wrap justify-between items-center gap-3">
       <div>
-        <h1 class="font-bold text-lg">Gestión Escolar • Control de Trámites</h1>
-        <p class="text-xs opacity-85" id="infoUsuarioActivo">Cargando perfil...</p>
+        <h1 class="text-base font-bold tracking-wide">ESCA SANTO TOMÁS • CONTROL DE TRÁMITES</h1>
+        <p id="infoUsuarioActivo" class="text-[11px] opacity-90">Cargando perfil...</p>
       </div>
-      <div class="flex items-center gap-3">
-        <button onclick="cargarTramites()" class="bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded text-xs font-semibold">↻ Actualizar</button>
-        <button onclick="cerrarSesion()" class="bg-red-900/60 hover:bg-red-900 px-3 py-1.5 rounded text-xs font-semibold">Cerrar Sesión</button>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- BOTONES EXCLUSIVOS DE ADMINISTRADOR -->
+        <div id="bloqueBotonesAdmin" class="flex flex-wrap items-center gap-2">
+          <button id="btnToggleVentanilla" onclick="alternarVentanilla()" class="bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 rounded text-xs font-bold transition">
+            🟢 Ventanilla Abierta
+          </button>
+
+          <label class="cursor-pointer bg-slate-800 hover:bg-slate-900 text-white px-3 py-1.5 rounded text-xs font-bold transition">
+            📥 Importar Excel
+            <input type="file" accept=".xlsx,.xls,.csv" onchange="importarExcelComision(event)" class="hidden">
+          </label>
+
+          <button onclick="notificarTramitesListos()" class="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded text-xs font-bold transition shadow-sm">
+            ✉️ Notificar Trámites Listos
+          </button>
+        </div>
+
+        <button onclick="cargarTramites()" class="bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 rounded text-xs font-semibold transition">
+          🔄 Actualizar
+        </button>
+        <button onclick="cerrarSesion()" class="bg-red-900/60 hover:bg-red-900 text-white px-3 py-1.5 rounded text-xs font-semibold transition">
+          Salir
+        </button>
       </div>
     </header>
 
-    <!-- Indicadores Rápidos -->
-    <section class="max-w-7xl w-full mx-auto px-4 pt-5 grid grid-cols-2 md:grid-cols-5 gap-3">
-      <div class="bg-white p-3 rounded-lg shadow-sm border-l-4 border-slate-400">
-        <div class="text-xs text-slate-500 font-semibold">Total Activos</div>
-        <div id="statTotal" class="text-2xl font-bold">0</div>
-      </div>
-      <div class="bg-white p-3 rounded-lg shadow-sm border-l-4 border-amber-500">
-        <div class="text-xs text-slate-500 font-semibold">Recibidos</div>
-        <div id="statRecibido" class="text-2xl font-bold text-amber-600">0</div>
-      </div>
-      <div class="bg-white p-3 rounded-lg shadow-sm border-l-4 border-blue-500">
-        <div class="text-xs text-slate-500 font-semibold">En Revisión</div>
-        <div id="statRevision" class="text-2xl font-bold text-blue-600">0</div>
-      </div>
-      <div class="bg-white p-3 rounded-lg shadow-sm border-l-4 border-emerald-500">
-        <div class="text-xs text-slate-500 font-semibold">Listos para Enviar</div>
-        <div id="statListo" class="text-2xl font-bold text-emerald-600">0</div>
-      </div>
-      <div class="bg-white p-3 rounded-lg shadow-sm border-l-4 border-purple-500">
-        <div class="text-xs text-slate-500 font-semibold">Enviados</div>
-        <div id="statEnviado" class="text-2xl font-bold text-purple-600">0</div>
-      </div>
-    </section>
+    <main class="max-w-7xl w-full mx-auto px-4 py-5 space-y-4 flex-1">
 
-    <!-- Barra de Herramientas y Acciones Masivas -->
-    <section class="max-w-7xl w-full mx-auto px-4 pt-4">
-      <div class="bg-white p-4 rounded-lg shadow-sm space-y-4">
-        
-        <!-- Fila 1: Filtros de búsqueda -->
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Buscar (Folio, Boleta o Nombre)</label>
-            <input type="text" id="filtroTexto" oninput="renderizarTabla()" placeholder="Ej. 2023404477 o TR-2026..." class="w-full px-3 py-1.5 border rounded text-sm">
-          </div>
-          <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Filtrar por Kardista / Responsable</label>
-            <select id="filtroKardista" onchange="renderizarTabla()" class="w-full px-3 py-1.5 border rounded text-sm">
-              <option value="">-- Todos los responsables --</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Filtrar por Estatus</label>
-            <select id="filtroEstatus" onchange="renderizarTabla()" class="w-full px-3 py-1.5 border rounded text-sm">
-              <option value="ACTIVOS">Todos los activos (Ocultar Enviados)</option>
-              <option value="">Todos (Incluir Enviados)</option>
-              <option value="Recibido">Recibido</option>
-              <option value="En Revisión">En Revisión</option>
-              <option value="En Firma">En Firma</option>
-              <option value="Con Observaciones">Con Observaciones</option>
-              <option value="Listo para Enviar">Listo para Enviar</option>
-              <option value="Enviado">Enviado</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Tipo de Folio</label>
-            <select id="filtroTipo" onchange="renderizarTabla()" class="w-full px-3 py-1.5 border rounded text-sm">
-              <option value="">Todos (TR- e INT-)</option>
-              <option value="TR-">Externos (TR-)</option>
-              <option value="INT-">Internos Comisión (INT-)</option>
-            </select>
-          </div>
+      <!-- TARJETAS DE INDICADORES -->
+      <section class="grid grid-cols-2 md:grid-cols-5 gap-3 text-center">
+        <div class="bg-white p-3 rounded-xl shadow-sm border-l-4 border-slate-700">
+          <div class="text-[11px] font-bold text-slate-500 uppercase">Activos en Proceso</div>
+          <div id="statTotal" class="text-xl font-extrabold text-slate-800 mt-0.5">0</div>
+        </div>
+        <div class="bg-white p-3 rounded-xl shadow-sm border-l-4 border-amber-500">
+          <div class="text-[11px] font-bold text-slate-500 uppercase">Recibidos</div>
+          <div id="statRecibido" class="text-xl font-extrabold text-amber-600 mt-0.5">0</div>
+        </div>
+        <div class="bg-white p-3 rounded-xl shadow-sm border-l-4 border-blue-500">
+          <div class="text-[11px] font-bold text-slate-500 uppercase">En Revisión</div>
+          <div id="statRevision" class="text-xl font-extrabold text-blue-600 mt-0.5">0</div>
+        </div>
+        <div class="bg-white p-3 rounded-xl shadow-sm border-l-4 border-emerald-500">
+          <div class="text-[11px] font-bold text-slate-500 uppercase">Listos p/ Enviar</div>
+          <div id="statListo" class="text-xl font-extrabold text-emerald-600 mt-0.5">0</div>
+        </div>
+        <div class="bg-white p-3 rounded-xl shadow-sm border-l-4 border-purple-500 col-span-2 md:col-span-1">
+          <div class="text-[11px] font-bold text-slate-500 uppercase">Enviados (Concluidos)</div>
+          <div id="statEnviado" class="text-xl font-extrabold text-purple-600 mt-0.5">0</div>
+        </div>
+      </section>
+
+      <!-- BARRA DE FILTROS -->
+      <section class="bg-white p-3.5 rounded-xl shadow-sm flex flex-wrap gap-2 items-center">
+        <input type="text" id="filtroTexto" oninput="renderizarTabla()" placeholder="🔍 Buscar por Folio, Boleta o Alumno..." class="flex-1 min-w-[200px] px-3 py-2 border rounded-lg text-xs">
+
+        <select id="filtroKardista" onchange="renderizarTabla()" class="px-3 py-2 border rounded-lg text-xs bg-white">
+          <option value="">-- Todos los responsables --</option>
+        </select>
+
+        <select id="filtroEstatus" onchange="renderizarTabla()" class="px-3 py-2 border rounded-lg text-xs bg-white">
+          <option value="ACTIVOS">⚡ Solo Activos (Ocultar Enviados)</option>
+          <option value="">-- Todos los estatus --</option>
+          <option value="Recibido">Recibido</option>
+          <option value="En Revisión">En Revisión</option>
+          <option value="En Firma">En Firma</option>
+          <option value="Con Observaciones">Con Observaciones</option>
+          <option value="Listo para Enviar">Listo para Enviar</option>
+          <option value="Enviado">Enviado</option>
+        </select>
+
+        <select id="filtroTipo" onchange="renderizarTabla()" class="px-3 py-2 border rounded-lg text-xs bg-white">
+          <option value="">-- Tipo (Todos) --</option>
+          <option value="TR-">Externos (TR-)</option>
+          <option value="INT-">Internos COSIE (INT-)</option>
+        </select>
+
+        <select id="filtroArchivo" onchange="renderizarTabla()" class="px-3 py-2 border rounded-lg text-xs bg-white">
+          <option value="">-- Expediente (Todos) --</option>
+          <option value="Solicitado a Archivo">📁 Solicitado a Archivo</option>
+          <option value="En Préstamo">📤 En Préstamo</option>
+          <option value="Devuelto a Archivo">✅ Devuelto a Archivo</option>
+          <option value="No Localizado">⚠️ No Localizado</option>
+        </select>
+      </section>
+
+      <!-- BARRA DE ACCIONES MASIVAS POR SELECCIÓN -->
+      <section class="bg-slate-200/80 px-3.5 py-2.5 rounded-xl flex flex-wrap items-center gap-3 text-xs">
+        <span id="contadorSeleccionados" class="font-bold text-slate-700">0 seleccionados:</span>
+
+        <!-- Asignar Kardista (Solo Admin) -->
+        <div id="bloqueAsignarAdmin" class="flex items-center gap-1.5">
+          <select id="accionNuevoKardista" class="px-2 py-1.5 border rounded text-xs bg-white">
+            <option value="">-- Asignar a kardista... --</option>
+          </select>
+          <button onclick="aplicarAsignacionLote()" class="bg-guinda text-white px-3 py-1.5 rounded text-xs font-bold">
+            Asignar
+          </button>
         </div>
 
-        <!-- Fila 2: Acciones en Lote sobre los checkboxes seleccionados -->
-        <div class="pt-3 border-t flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-3 rounded">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="text-xs font-bold text-slate-700" id="contadorSeleccionados">0 seleccionados:</span>
-            
-            <!-- Cambiar Estatus en Lote -->
-            <select id="accionNuevoEstatus" class="px-2.5 py-1.5 border rounded text-xs bg-white">
-              <option value="">-- Cambiar estatus a... --</option>
-              <option value="Recibido">Recibido</option>
-              <option value="En Revisión">En Revisión</option>
-              <option value="En Firma">En Firma</option>
-              <option value="Con Observaciones">Con Observaciones</option>
-              <option value="Listo para Enviar">Listo para Enviar</option>
-              <option value="Enviado">Enviado</option>
-              <option value="Cancelado">Cancelado</option>
-            </select>
-            <button onclick="aplicarCambioEstatusLote()" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded text-xs font-bold">Aplicar Estatus</button>
-
-            <!-- Asignar Kardista en Lote (Visible para Admin) -->
-            <div id="bloqueAsignarAdmin" class="flex items-center gap-2 ml-2 pl-2 border-l">
-              <select id="accionNuevoKardista" class="px-2.5 py-1.5 border rounded text-xs bg-white">
-                <option value="">-- Asignar a kardista... --</option>
-              </select>
-              <button onclick="aplicarAsignacionLote()" class="bg-slate-700 hover:bg-slate-800 text-white px-3 py-1.5 rounded text-xs font-bold">Asignar</button>
-            </div>
-          </div>
-
-          <!-- Botones Administrativos (Importar Excel y Notificar Listos) -->
-          <div id="bloqueBotonesAdmin" class="flex flex-wrap items-center gap-2">
-            <label class="cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded text-xs font-bold">
-              📥 Importar Excel Comisión
-              <input type="file" id="inputExcelComision" accept=".xlsx, .xls" class="hidden" onchange="importarExcelComision(event)">
-            </label>
-            <button onclick="notificarTramitesListos()" class="bg-guinda text-white px-3 py-1.5 rounded text-xs font-bold">
-              ✉️ Notificar Trámites Listos
-            </button>
-
-          </div>
+        <!-- Cambiar Estatus del Trámite -->
+        <div class="flex items-center gap-1.5 border-l pl-2 border-slate-300">
+          <select id="accionNuevoEstatus" class="px-2 py-1.5 border rounded text-xs bg-white">
+            <option value="">-- Cambiar estatus a... --</option>
+            <option value="Recibido">Recibido</option>
+            <option value="En Revisión">En Revisión</option>
+            <option value="En Firma">En Firma</option>
+            <option value="Con Observaciones">Con Observaciones</option>
+            <option value="Listo para Enviar">Listo para Enviar</option>
+            <option value="Enviado">Enviado</option>
+          </select>
+          <button onclick="aplicarCambioEstatusLote()" class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1.5 rounded text-xs font-bold">
+            Aplicar Estatus
+          </button>
         </div>
-<button id="btnToggleVentanilla" onclick="alternarVentanilla()" class="bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 rounded text-xs font-bold">
-  🟢 Ventanilla Abierta
-</button>
-      </div>
-    </section>
 
-    <!-- Tabla Principal de Trámites -->
-    <main class="max-w-7xl w-full mx-auto px-4 py-4 flex-1">
-      <div class="bg-white rounded-lg shadow-sm overflow-x-auto">
+        <!-- Gestión de Expediente Físico en Archivo -->
+        <div class="flex items-center gap-1.5 border-l pl-2 border-slate-300">
+          <select id="accionEstatusArchivo" class="px-2 py-1.5 border rounded text-xs bg-white">
+            <option value="">-- Expediente Archivo... --</option>
+            <option value="Solicitado a Archivo">📁 Solicitar a Archivo</option>
+            <option value="En Préstamo">📤 Entregar (En Préstamo)</option>
+            <option value="Devuelto a Archivo">✅ Marcar Devuelto</option>
+            <option value="No Localizado">⚠️ No Localizado</option>
+          </select>
+          <button onclick="aplicarEstatusArchivoLote()" class="bg-slate-700 hover:bg-slate-800 text-white px-3 py-1.5 rounded text-xs font-bold">
+            Aplicar Archivo
+          </button>
+        </div>
+      </section>
+
+      <!-- TABLA PRINCIPAL DE TRÁMITES -->
+      <section class="bg-white rounded-xl shadow-sm overflow-x-auto">
         <table class="w-full text-left border-collapse text-xs">
           <thead>
-            <tr class="bg-slate-200 text-slate-700 uppercase">
-              <th class="p-3 w-8"><input type="checkbox" id="chkTodos" onclick="toggleSeleccionarTodos(this)"></th>
+            <tr class="bg-slate-800 text-white uppercase text-[11px]">
+              <th class="p-3 w-8"><input type="checkbox" id="chkTodos" onchange="toggleSeleccionarTodos(this)"></th>
               <th class="p-3">Folio</th>
               <th class="p-3">Fecha</th>
               <th class="p-3">Boleta</th>
               <th class="p-3">Alumno</th>
-              <th class="p-3">Trámite</th>
+              <th class="p-3">Trámite y Documentos</th>
               <th class="p-3">Responsable</th>
+              <th class="p-3">Expediente (Archivo)</th>
               <th class="p-3">Estatus</th>
             </tr>
           </thead>
           <tbody id="cuerpoTabla" class="divide-y divide-slate-200">
-            <tr><td colspan="8" class="p-6 text-center text-slate-500">Cargando registros...</td></tr>
+            <tr><td colspan="9" class="p-6 text-center text-slate-500">Inicia sesión para cargar los trámites...</td></tr>
           </tbody>
         </table>
-      </div>
+      </section>
+
     </main>
   </div>
 
-  <!-- Lógica de Firebase y Operación -->
-  <script type="module" src="app.js"></script>
-<!-- MODAL VISOR DE DOCUMENTOS PDF -->
-<div id="modalVisorPDF" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
-  <div class="bg-white rounded-xl shadow-2xl w-full max-w-4xl h-[85vh] flex flex-col overflow-hidden">
-    <div class="bg-[#6B1434] text-white px-4 py-3 flex justify-between items-center">
-      <span id="tituloModalPDF" class="font-bold text-sm">📄 Visor de Documento</span>
-      <div class="flex items-center gap-3">
-        <a id="linkAbrirNuevaPestana" href="#" target="_blank" class="text-xs bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded">
-          Abrir aparte ↗
-        </a>
-        <button onclick="cerrarVisorPDF()" class="text-white hover:text-amber-200 font-bold text-lg leading-none">
-          ✕
-        </button>
+  <!-- ========================================================= -->
+  <!-- 3. MODAL VISOR DE DOCUMENTOS PDF (VENTANA EMERGENTE)      -->
+  <!-- ========================================================= -->
+  <div id="modalVisorPDF" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-4xl h-[85vh] flex flex-col overflow-hidden">
+      <div class="bg-[#6B1434] text-white px-4 py-3 flex justify-between items-center">
+        <span id="tituloModalPDF" class="font-bold text-sm">📄 Visor de Documento</span>
+        <div class="flex items-center gap-3">
+          <a id="linkAbrirNuevaPestana" href="#" target="_blank" class="text-xs bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded">
+            Abrir aparte ↗
+          </a>
+          <button onclick="cerrarVisorPDF()" class="text-white hover:text-amber-200 font-bold text-lg leading-none">
+            ✕
+          </button>
+        </div>
       </div>
+      <iframe id="iframeVisorPDF" src="" class="w-full flex-1 border-0 bg-slate-200"></iframe>
     </div>
-    <iframe id="iframeVisorPDF" src="" class="w-full flex-1 border-0 bg-slate-200"></iframe>
   </div>
-</div>
+
+  <script type="module" src="./app.js"></script>
 </body>
 </html>
