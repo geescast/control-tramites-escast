@@ -47,6 +47,19 @@ const LISTA_KARDISTAS = [
   "Alejandra Bonilla"
 ];
 
+// 4. DÍAS INHÁBILES Y PERIODO VACACIONAL IPN (FORMATO YYYY-MM-DD)
+const DIAS_INHABILES_IPN = new Set([
+  // Días oficiales 2026
+  "2026-01-01", "2026-02-02", "2026-03-16", "2026-05-01", "2026-05-05",
+  "2026-05-15", "2026-09-16", "2026-11-02", "2026-11-16", "2026-12-25",
+  // Periodo vacacional invierno 2026-2027 (ajustable según calendario IPN)
+  "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24",
+  "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31",
+  "2027-01-01", "2027-01-04", "2027-01-05", "2027-01-06",
+  // Días oficiales 2027
+  "2027-02-01", "2027-03-15", "2027-05-01", "2027-05-05", "2027-05-15"
+]);
+
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
@@ -55,6 +68,90 @@ let todosLosTramites = [];
 let ultimosFiltrados = [];
 let perfilActual = null;
 let estadoVentanilla = { abierta: true, mensajeCierre: "" };
+
+// --- MOTOR DE CÁLCULO DE DÍAS HÁBILES (RANGO 20 A 70 DÍAS HÁBILES) ---
+function parsearFechaLocal(valor) {
+  if (!valor) return null;
+  const num = Number(valor);
+  if (!isNaN(num) && num > 20000) {
+    const utc = new Date(Math.round((num - 25569) * 86400 * 1000));
+    return new Date(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate());
+  }
+  const str = String(valor).trim().split(" ")[0];
+  if (str.includes("/")) {
+    const partes = str.split("/");
+    if (partes.length === 3) {
+      const d = parseInt(partes[0], 10);
+      const m = parseInt(partes[1], 10) - 1;
+      let y = parseInt(partes[2], 10);
+      if (y < 100) y += 2000;
+      return new Date(y, m, d);
+    }
+  }
+  if (str.includes("-")) {
+    const partes = str.split("-");
+    if (partes.length === 3) {
+      return new Date(parseInt(partes[0], 10), parseInt(partes[1], 10) - 1, parseInt(partes[2], 10));
+    }
+  }
+  const f = new Date(str);
+  return isNaN(f.getTime()) ? null : new Date(f.getFullYear(), f.getMonth(), f.getDate());
+}
+
+function esDiaHabil(fecha) {
+  const diaSemana = fecha.getDay();
+  if (diaSemana === 0 || diaSemana === 6) return false; // Sábado o Domingo
+  const iso = `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, "0")}-${String(fecha.getDate()).padStart(2, "0")}`;
+  return !DIAS_INHABILES_IPN.has(iso);
+}
+
+function sumarDiasHabiles(fechaInicio, cantidadDias) {
+  const cursor = new Date(fechaInicio.getTime());
+  let sumados = 0;
+  while (sumados < cantidadDias) {
+    cursor.setDate(cursor.getDate() + 1);
+    if (esDiaHabil(cursor)) sumados++;
+  }
+  return cursor;
+}
+
+function calcularMetricasPlazo(tramite) {
+  const fechaInicio = parsearFechaLocal(tramite.FechaRecepcion);
+  const textoFecha = fechaInicio
+    ? fechaInicio.toLocaleDateString("es-MX", { day: "2-digit", month: "2-digit", year: "numeric" })
+    : String(tramite.FechaRecepcion || "");
+
+  if (!fechaInicio) {
+    return { textoFecha, diasHabiles: 0, estadoPlazo: "SIN_FECHA", fechaLimiteTexto: "-" };
+  }
+
+  const fechaLimite70 = sumarDiasHabiles(fechaInicio, 70);
+  const fechaLimiteTexto = fechaLimite70.toLocaleDateString("es-MX", { day: "2-digit", month: "2-digit", year: "numeric" });
+
+  // Si ya concluyó o se canceló, no se marca como vencido
+  if (tramite.Estatus === "Enviado" || tramite.Estatus === "Cancelado") {
+    return { textoFecha, diasHabiles: null, estadoPlazo: "CONCLUIDO", fechaLimiteTexto };
+  }
+
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+
+  let diasHabiles = 0;
+  const cursor = new Date(fechaInicio.getTime());
+  while (cursor < hoy) {
+    cursor.setDate(cursor.getDate() + 1);
+    if (esDiaHabil(cursor)) diasHabiles++;
+  }
+
+  let estadoPlazo = "EN_TIEMPO";
+  if (diasHabiles > 70) {
+    estadoPlazo = "VENCIDO";
+  } else if (diasHabiles >= 46) {
+    estadoPlazo = "PROXIMO";
+  }
+
+  return { textoFecha, diasHabiles, estadoPlazo, fechaLimiteTexto };
+}
 
 // --- AUTENTICACIÓN ---
 document.getElementById("formLogin").addEventListener("submit", async (e) => {
@@ -167,7 +264,9 @@ window.cargarTramites = async () => {
 
     todosLosTramites = [];
     snapshot.forEach(docSnap => {
-      todosLosTramites.push({ id: docSnap.id, ...docSnap.data() });
+      const data = { id: docSnap.id, ...docSnap.data() };
+      data._plazo = calcularMetricasPlazo(data);
+      todosLosTramites.push(data);
     });
 
     actualizarEstadisticas();
@@ -178,29 +277,22 @@ window.cargarTramites = async () => {
 };
 
 function actualizarEstadisticas() {
-  let rec = 0, rev = 0, lis = 0, env = 0, canc = 0;
+  let rec = 0, rev = 0, porVencer = 0, vencidos = 0, env = 0, canc = 0;
   todosLosTramites.forEach(t => {
     if (t.Estatus === "Recibido") rec++;
     else if (t.Estatus === "En Revisión") rev++;
-    else if (t.Estatus === "Listo para Enviar") lis++;
     else if (t.Estatus === "Enviado") env++;
     else if (t.Estatus === "Cancelado") canc++;
+
+    if (t._plazo.estadoPlazo === "PROXIMO") porVencer++;
+    else if (t._plazo.estadoPlazo === "VENCIDO") vencidos++;
   });
   document.getElementById("statTotal").textContent = todosLosTramites.length - env - canc;
   document.getElementById("statRecibido").textContent = rec;
   document.getElementById("statRevision").textContent = rev;
-  document.getElementById("statListo").textContent = lis;
+  document.getElementById("statPorVencer").textContent = porVencer;
+  document.getElementById("statVencido").textContent = vencidos;
   document.getElementById("statEnviado").textContent = env;
-}
-
-function formatearFechaExcel(valor) {
-  if (!valor) return "";
-  const num = Number(valor);
-  if (!isNaN(num) && num > 20000) {
-    const fecha = new Date(Math.round((num - 25569) * 86400 * 1000));
-    return fecha.toLocaleDateString("es-MX", { timeZone: "UTC" });
-  }
-  return String(valor);
 }
 
 // --- RENDERIZADO Y FILTRADO INSTANTÁNEO ---
@@ -208,6 +300,7 @@ window.renderizarTabla = () => {
   const txt = document.getElementById("filtroTexto").value.trim().toLowerCase();
   const kardista = document.getElementById("filtroKardista").value;
   const estatus = document.getElementById("filtroEstatus").value;
+  const plazo = document.getElementById("filtroPlazo").value;
   const tipo = document.getElementById("filtroTipo").value;
   const selArchivo = document.getElementById("filtroArchivo");
   const estatusArchivo = selArchivo ? selArchivo.value : "";
@@ -216,6 +309,7 @@ window.renderizarTabla = () => {
     if (estatus === "ACTIVOS" && (t.Estatus === "Enviado" || t.Estatus === "Cancelado")) return false;
     if (estatus && estatus !== "ACTIVOS" && t.Estatus !== estatus) return false;
     if (kardista && t.Responsable !== kardista) return false;
+    if (plazo && t._plazo.estadoPlazo !== plazo) return false;
     if (tipo && !String(t.Folio).startsWith(tipo)) return false;
     if (estatusArchivo && (t.EstatusArchivo || "Sin Solicitar") !== estatusArchivo) return false;
     if (txt) {
@@ -245,13 +339,18 @@ window.renderizarTabla = () => {
       ? `<div class="mt-1 text-[11px] text-red-700 bg-red-50 px-2 py-0.5 rounded border border-red-200"><strong>Obs:</strong> ${t.Observacion}</div>`
       : "";
 
-    const filaCancelada = t.Estatus === "Cancelado" ? "bg-red-50/60" : "hover:bg-slate-50";
+    const filaEstilo = t.Estatus === "Cancelado"
+      ? "bg-red-50/70"
+      : (t._plazo.estadoPlazo === "VENCIDO" ? "bg-red-50/30 hover:bg-red-50/60" : "hover:bg-slate-50");
 
     return `
-      <tr class="${filaCancelada}">
+      <tr class="${filaEstilo}">
         <td class="p-3"><input type="checkbox" class="chk-folio" value="${t.id}" onchange="actualizarContadorSeleccionados()"></td>
         <td class="p-3 font-bold text-guinda whitespace-nowrap">${t.Folio || ""}</td>
-        <td class="p-3 text-slate-500 whitespace-nowrap">${formatearFechaExcel(t.FechaRecepcion)}</td>
+        <td class="p-3 whitespace-nowrap">
+          <div class="text-slate-600 font-medium">${t._plazo.textoFecha}</div>
+          <div class="mt-0.5">${badgePlazo(t._plazo)}</div>
+        </td>
         <td class="p-3 font-mono">
           <button type="button" onclick="abrirFichaAlumno('${t.id}')" title="Ver tarjeta de contacto" class="text-left font-semibold text-slate-800 hover:text-[#6B1434] underline decoration-dotted underline-offset-2">
             ${t.Boleta || ""}
@@ -276,6 +375,21 @@ window.renderizarTabla = () => {
 
   actualizarContadorSeleccionados();
 };
+
+function badgePlazo(plazo) {
+  if (!plazo || plazo.estadoPlazo === "CONCLUIDO" || plazo.estadoPlazo === "SIN_FECHA") {
+    return `<span class="text-[10px] text-slate-400">Lím: ${plazo ? plazo.fechaLimiteTexto : "-"}</span>`;
+  }
+  const d = plazo.diasHabiles;
+  if (plazo.estadoPlazo === "VENCIDO") {
+    return `<span title="Fecha límite 70d: ${plazo.fechaLimiteTexto}" class="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold">🔴 ${d}d háb. (Vencido)</span>`;
+  }
+  if (plazo.estadoPlazo === "PROXIMO") {
+    const restantes = 70 - d;
+    return `<span title="Fecha límite 70d: ${plazo.fechaLimiteTexto}" class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">🟡 ${d}d háb. (Restan ${restantes}d)</span>`;
+  }
+  return `<span title="Fecha límite 70d: ${plazo.fechaLimiteTexto}" class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">🟢 ${d}d háb.</span>`;
+}
 
 function badgeArchivo(estArch, bitacora) {
   const est = estArch || "Sin Solicitar";
@@ -413,7 +527,6 @@ window.importarExcelINT = async (event) => {
     if (!folioRaw) return;
 
     let folio = folioRaw.toUpperCase();
-    // Fuerza prefijo INT- si el número viene sin prefijo
     if (!folio.startsWith("INT-") && !folio.startsWith("TR-")) {
       folio = `INT-${folio}`;
     }
@@ -462,7 +575,7 @@ window.importarExcelINT = async (event) => {
   await cargarTramites();
 };
 
-// --- BOTÓN 2: CARGAR EXCEL DE RESPALDO DESDE ACCESS (INSERTA NUEVOS Y ACTUALIZA EXISTENTES) ---
+// --- BOTÓN 2: CARGAR EXCEL DE RESPALDO DESDE ACCESS ---
 window.cargarRespaldoAccess = async (event) => {
   const file = event.target.files[0];
   if (!file) return;
@@ -544,7 +657,9 @@ window.exportarRespaldoAccess = () => {
   const filasAccess = todosLosTramites.map(t => ({
     Folio: t.Folio || "",
     TipoTramite: String(t.Folio || "").startsWith("INT-") ? "INTERNO" : "EXTERNO",
-    FechaRecepcion: formatearFechaExcel(t.FechaRecepcion),
+    FechaRecepcion: t._plazo ? t._plazo.textoFecha : "",
+    DiasHabilesTranscurridos: t._plazo && t._plazo.diasHabiles !== null ? t._plazo.diasHabiles : "",
+    FechaLimite70Dias: t._plazo ? t._plazo.fechaLimiteTexto : "",
     Boleta: t.Boleta || "",
     NombreAlumno: t.NombreAlumno || "",
     Correo: t.Correo || "",
@@ -577,26 +692,33 @@ window.imprimirListadoFiltrado = () => {
 
   const respFiltro = document.getElementById("filtroKardista").value || "Todos los responsables";
   const estFiltro = document.getElementById("filtroEstatus").options[document.getElementById("filtroEstatus").selectedIndex].text;
+  const plazoFiltro = document.getElementById("filtroPlazo").options[document.getElementById("filtroPlazo").selectedIndex].text;
   const tipoFiltro = document.getElementById("filtroTipo").value || "Todos (TR- e INT-)";
   const archFiltro = document.getElementById("filtroArchivo").value || "Todos";
   const fechaImpresion = new Date().toLocaleString("es-MX");
 
-  const filasHtml = ultimosFiltrados.map((t, idx) => `
-    <tr>
-      <td style="text-align:center;">${idx + 1}</td>
-      <td><strong>${t.Folio || ""}</strong></td>
-      <td>${formatearFechaExcel(t.FechaRecepcion)}</td>
-      <td style="font-family:monospace;">${t.Boleta || ""}</td>
-      <td>${t.NombreAlumno || ""}</td>
-      <td>${t.Tramite || ""}${t.Observacion ? `<br><small style="color:#991b1b;">Obs: ${t.Observacion}</small>` : ""}</td>
-      <td>${t.Responsable || "Sin Asignar"}</td>
-      <td>${t.EstatusArchivo || "Sin Solicitar"}</td>
-      <td><strong>${t.Estatus || ""}</strong></td>
-      <td style="width:70px;"></td>
-    </tr>
-  `).join("");
+  const filasHtml = ultimosFiltrados.map((t, idx) => {
+    const diasTxt = t._plazo && t._plazo.diasHabiles !== null
+      ? `${t._plazo.diasHabiles}d (Lím: ${t._plazo.fechaLimiteTexto})`
+      : "Concluido";
+    return `
+      <tr>
+        <td style="text-align:center;">${idx + 1}</td>
+        <td><strong>${t.Folio || ""}</strong></td>
+        <td>${t._plazo ? t._plazo.textoFecha : ""}</td>
+        <td>${diasTxt}</td>
+        <td style="font-family:monospace;">${t.Boleta || ""}</td>
+        <td>${t.NombreAlumno || ""}</td>
+        <td>${t.Tramite || ""}${t.Observacion ? `<br><small style="color:#991b1b;">Obs: ${t.Observacion}</small>` : ""}</td>
+        <td>${t.Responsable || "Sin Asignar"}</td>
+        <td>${t.EstatusArchivo || "Sin Solicitar"}</td>
+        <td><strong>${t.Estatus || ""}</strong></td>
+        <td style="width:65px;"></td>
+      </tr>
+    `;
+  }).join("");
 
-  const ventanaPrint = window.open("", "_blank", "width=1050,height=750");
+  const ventanaPrint = window.open("", "_blank", "width=1100,height=750");
   ventanaPrint.document.write(`
     <!DOCTYPE html>
     <html lang="es">
@@ -604,19 +726,19 @@ window.imprimirListadoFiltrado = () => {
       <meta charset="UTF-8">
       <title>Listado de Trámites - ESCA Santo Tomás</title>
       <style>
-        body { font-family: Arial, sans-serif; color: #1e293b; margin: 20px; font-size: 11px; }
-        .header { border-bottom: 3px solid #6B1434; padding-bottom: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-end; }
-        .header h1 { margin: 0; font-size: 16px; color: #6B1434; }
+        body { font-family: Arial, sans-serif; color: #1e293b; margin: 20px; font-size: 10.5px; }
+        .header { border-bottom: 3px solid #6B1434; padding-bottom: 10px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: flex-end; }
+        .header h1 { margin: 0; font-size: 15px; color: #6B1434; }
         .header p { margin: 2px 0 0 0; font-size: 11px; color: #475569; }
-        .meta { background: #f8fafc; border: 1px solid #cbd5e1; padding: 8px 12px; border-radius: 4px; margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 18px; }
+        .meta { background: #f8fafc; border: 1px solid #cbd5e1; padding: 7px 12px; border-radius: 4px; margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 15px; }
         table { width: 100%; border-collapse: collapse; }
-        th { background: #6B1434; color: #fff; text-align: left; padding: 6px; font-size: 10px; text-transform: uppercase; border: 1px solid #6B1434; }
-        td { border: 1px solid #cbd5e1; padding: 5px 6px; vertical-align: top; }
+        th { background: #6B1434; color: #fff; text-align: left; padding: 5px 6px; font-size: 9.5px; text-transform: uppercase; border: 1px solid #6B1434; }
+        td { border: 1px solid #cbd5e1; padding: 4px 6px; vertical-align: top; }
         tr:nth-child(even) { background: #f8fafc; }
-        .firmas { margin-top: 35px; display: flex; justify-content: space-around; text-align: center; }
+        .firmas { margin-top: 32px; display: flex; justify-content: space-around; text-align: center; }
         .linea-firma { width: 230px; border-top: 1px solid #334155; padding-top: 5px; font-size: 10px; }
         @media print {
-          @page { size: landscape; margin: 12mm; }
+          @page { size: landscape; margin: 10mm; }
           body { margin: 0; }
         }
       </style>
@@ -625,7 +747,7 @@ window.imprimirListadoFiltrado = () => {
       <div class="header">
         <div>
           <h1>INSTITUTO POLITÉCNICO NACIONAL • ESCA UNIDAD SANTO TOMÁS</h1>
-          <p>Departamento de Gestión Escolar • Relación de Control de Trámites</p>
+          <p>Departamento de Gestión Escolar • Relación de Control de Trámites (Plazo: 20 a 70 días hábiles)</p>
         </div>
         <div style="text-align:right; font-size:10px;">
           <strong>Fecha de corte:</strong> ${fechaImpresion}<br>
@@ -636,6 +758,7 @@ window.imprimirListadoFiltrado = () => {
       <div class="meta">
         <span><strong>Responsable:</strong> ${respFiltro}</span>
         <span><strong>Estatus:</strong> ${estFiltro}</span>
+        <span><strong>Plazo:</strong> ${plazoFiltro}</span>
         <span><strong>Tipo:</strong> ${tipoFiltro}</span>
         <span><strong>Archivo:</strong> ${archFiltro}</span>
         <span><strong>Total registros:</strong> ${ultimosFiltrados.length}</span>
@@ -644,16 +767,17 @@ window.imprimirListadoFiltrado = () => {
       <table>
         <thead>
           <tr>
-            <th style="width:28px; text-align:center;">#</th>
-            <th style="width:95px;">Folio</th>
-            <th style="width:68px;">Fecha</th>
-            <th style="width:78px;">Boleta</th>
+            <th style="width:24px; text-align:center;">#</th>
+            <th style="width:88px;">Folio</th>
+            <th style="width:65px;">Recepción</th>
+            <th style="width:95px;">Días / Límite</th>
+            <th style="width:74px;">Boleta</th>
             <th>Nombre del Alumno</th>
             <th>Trámite</th>
-            <th style="width:105px;">Responsable</th>
-            <th style="width:95px;">Archivo</th>
-            <th style="width:85px;">Estatus</th>
-            <th style="width:70px;">Acuse / Firma</th>
+            <th style="width:98px;">Responsable</th>
+            <th style="width:88px;">Archivo</th>
+            <th style="width:80px;">Estatus</th>
+            <th style="width:65px;">Acuse / Firma</th>
           </tr>
         </thead>
         <tbody>
@@ -737,7 +861,13 @@ window.abrirFichaAlumno = (idDoc) => {
   document.getElementById("fichaPrograma").textContent = t.Programa || "No especificado";
   document.getElementById("fichaCorreo").textContent = t.Correo || "No registrado";
   document.getElementById("fichaTelefono").textContent = t.Telefono || "No registrado";
-  document.getElementById("fichaFecha").textContent = formatearFechaExcel(t.FechaRecepcion) || "-";
+  document.getElementById("fichaFecha").textContent = t._plazo ? t._plazo.textoFecha : "-";
+
+  const plazoTxt = t._plazo && t._plazo.diasHabiles !== null
+    ? `${t._plazo.diasHabiles} días hábiles (Vence: ${t._plazo.fechaLimiteTexto})`
+    : `Concluido (Límite era: ${t._plazo ? t._plazo.fechaLimiteTexto : "-"})`;
+  document.getElementById("fichaPlazo").textContent = plazoTxt;
+
   document.getElementById("fichaResponsable").textContent = t.Responsable || "Sin Asignar";
   document.getElementById("fichaArchivo").textContent = t.EstatusArchivo || "Sin Solicitar";
   document.getElementById("fichaTramite").textContent = t.Tramite || "-";
