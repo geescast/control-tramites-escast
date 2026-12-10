@@ -98,32 +98,36 @@
     <main class="max-w-7xl w-full mx-auto px-4 py-5 space-y-4 flex-1">
 
       <!-- TARJETAS DE INDICADORES -->
-      <section class="grid grid-cols-2 md:grid-cols-5 gap-3 text-center">
+      <section class="grid grid-cols-2 md:grid-cols-6 gap-3 text-center">
         <div class="bg-white p-3 rounded-xl shadow-sm border-l-4 border-slate-700">
-          <div class="text-[11px] font-bold text-slate-500 uppercase">Activos en Proceso</div>
+          <div class="text-[10px] font-bold text-slate-500 uppercase">Activos en Proceso</div>
           <div id="statTotal" class="text-xl font-extrabold text-slate-800 mt-0.5">0</div>
         </div>
         <div class="bg-white p-3 rounded-xl shadow-sm border-l-4 border-amber-500">
-          <div class="text-[11px] font-bold text-slate-500 uppercase">Recibidos</div>
+          <div class="text-[10px] font-bold text-slate-500 uppercase">Recibidos</div>
           <div id="statRecibido" class="text-xl font-extrabold text-amber-600 mt-0.5">0</div>
         </div>
         <div class="bg-white p-3 rounded-xl shadow-sm border-l-4 border-blue-500">
-          <div class="text-[11px] font-bold text-slate-500 uppercase">En Revisión</div>
+          <div class="text-[10px] font-bold text-slate-500 uppercase">En Revisión</div>
           <div id="statRevision" class="text-xl font-extrabold text-blue-600 mt-0.5">0</div>
         </div>
-        <div class="bg-white p-3 rounded-xl shadow-sm border-l-4 border-emerald-500">
-          <div class="text-[11px] font-bold text-slate-500 uppercase">Listos p/ Enviar</div>
-          <div id="statListo" class="text-xl font-extrabold text-emerald-600 mt-0.5">0</div>
+        <div class="bg-white p-3 rounded-xl shadow-sm border-l-4 border-yellow-500">
+          <div class="text-[10px] font-bold text-slate-500 uppercase">Próx. a Vencer (46-70d)</div>
+          <div id="statPorVencer" class="text-xl font-extrabold text-yellow-600 mt-0.5">0</div>
         </div>
-        <div class="bg-white p-3 rounded-xl shadow-sm border-l-4 border-purple-500 col-span-2 md:col-span-1">
-          <div class="text-[11px] font-bold text-slate-500 uppercase">Enviados (Trabajados)</div>
+        <div class="bg-white p-3 rounded-xl shadow-sm border-l-4 border-red-600">
+          <div class="text-[10px] font-bold text-slate-500 uppercase">Vencidos (+70 días)</div>
+          <div id="statVencido" class="text-xl font-extrabold text-red-600 mt-0.5">0</div>
+        </div>
+        <div class="bg-white p-3 rounded-xl shadow-sm border-l-4 border-purple-500">
+          <div class="text-[10px] font-bold text-slate-500 uppercase">Enviados (Trabajados)</div>
           <div id="statEnviado" class="text-xl font-extrabold text-purple-600 mt-0.5">0</div>
         </div>
       </section>
 
       <!-- BARRA DE FILTROS -->
       <section class="bg-white p-3.5 rounded-xl shadow-sm flex flex-wrap gap-2 items-center">
-        <input type="text" id="filtroTexto" oninput="renderizarTabla()" placeholder="🔍 Buscar por Folio, Boleta o Alumno..." class="flex-1 min-w-[200px] px-3 py-2 border rounded-lg text-xs">
+        <input type="text" id="filtroTexto" oninput="renderizarTabla()" placeholder="🔍 Buscar por Folio, Boleta o Alumno..." class="flex-1 min-w-[180px] px-3 py-2 border rounded-lg text-xs">
 
         <select id="filtroKardista" onchange="renderizarTabla()" class="px-3 py-2 border rounded-lg text-xs bg-white">
           <option value="">-- Todos los responsables --</option>
@@ -139,6 +143,13 @@
           <option value="Listo para Enviar">Listo para Enviar</option>
           <option value="Enviado">✅ Enviado (Trabajados)</option>
           <option value="Cancelado">🚫 Cancelado</option>
+        </select>
+
+        <select id="filtroPlazo" onchange="renderizarTabla()" class="px-3 py-2 border rounded-lg text-xs bg-white">
+          <option value="">⏱️ Plazo (Todos)</option>
+          <option value="EN_TIEMPO">🟢 En Tiempo (0 - 45 días háb.)</option>
+          <option value="PROXIMO">🟡 Próximo a Vencer (46 - 70 días háb.)</option>
+          <option value="VENCIDO">🔴 Vencido (+70 días háb.)</option>
         </select>
 
         <select id="filtroTipo" onchange="renderizarTabla()" class="px-3 py-2 border rounded-lg text-xs bg-white">
@@ -209,7 +220,7 @@
             <tr class="bg-slate-800 text-white uppercase text-[11px]">
               <th class="p-3 w-8"><input type="checkbox" id="chkTodos" onchange="toggleSeleccionarTodos(this)"></th>
               <th class="p-3">Folio</th>
-              <th class="p-3">Fecha</th>
+              <th class="p-3">Fecha / Plazo (20-70d)</th>
               <th class="p-3">Boleta</th>
               <th class="p-3">Alumno</th>
               <th class="p-3">Trámite y Documentos</th>
@@ -305,6 +316,10 @@
           <div class="flex justify-between">
             <span class="text-slate-500">Fecha de recepción:</span>
             <span id="fichaFecha" class="font-semibold text-slate-700">-</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-500">Tiempo transcurrido / Límite (70d):</span>
+            <span id="fichaPlazo" class="font-semibold text-slate-700">-</span>
           </div>
           <div class="flex justify-between">
             <span class="text-slate-500">Responsable asignado:</span>
