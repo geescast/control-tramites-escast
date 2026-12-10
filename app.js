@@ -52,6 +52,7 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 
 let todosLosTramites = [];
+let ultimosFiltrados = [];
 let perfilActual = null;
 let estadoVentanilla = { abierta: true, mensajeCierre: "" };
 
@@ -210,7 +211,7 @@ window.renderizarTabla = () => {
   const selArchivo = document.getElementById("filtroArchivo");
   const estatusArchivo = selArchivo ? selArchivo.value : "";
 
-  const filtrados = todosLosTramites.filter(t => {
+  ultimosFiltrados = todosLosTramites.filter(t => {
     if (estatus === "ACTIVOS" && (t.Estatus === "Enviado" || t.Estatus === "Cancelado")) return false;
     if (estatus && estatus !== "ACTIVOS" && t.Estatus !== estatus) return false;
     if (kardista && t.Responsable !== kardista) return false;
@@ -226,13 +227,13 @@ window.renderizarTabla = () => {
   const tbody = document.getElementById("cuerpoTabla");
   document.getElementById("chkTodos").checked = false;
 
-  if (filtrados.length === 0) {
+  if (ultimosFiltrados.length === 0) {
     tbody.innerHTML = '<tr><td colspan="9" class="p-6 text-center text-slate-500">No se encontraron trámites con esos filtros.</td></tr>';
     actualizarContadorSeleccionados();
     return;
   }
 
-  tbody.innerHTML = filtrados.map(t => {
+  tbody.innerHTML = ultimosFiltrados.map(t => {
     const linkReq = t.RequisitoUrl
       ? `<button type="button" onclick="abrirVisorPDF('${t.RequisitoUrl}', 'Requisito • ${t.Folio} (${t.Boleta || ""})')" class="inline-block mt-1 mr-1 px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded text-[11px] font-semibold hover:bg-blue-100">📄 Ver Requisito</button>`
       : "";
@@ -248,8 +249,16 @@ window.renderizarTabla = () => {
         <td class="p-3"><input type="checkbox" class="chk-folio" value="${t.id}" onchange="actualizarContadorSeleccionados()"></td>
         <td class="p-3 font-bold text-guinda whitespace-nowrap">${t.Folio || ""}</td>
         <td class="p-3 text-slate-500 whitespace-nowrap">${formatearFechaExcel(t.FechaRecepcion)}</td>
-        <td class="p-3 font-mono">${t.Boleta || ""}</td>
-        <td class="p-3 font-medium">${t.NombreAlumno || ""}</td>
+        <td class="p-3 font-mono">
+          <button type="button" onclick="abrirFichaAlumno('${t.id}')" title="Ver tarjeta de contacto" class="text-left font-semibold text-slate-800 hover:text-[#6B1434] underline decoration-dotted underline-offset-2">
+            ${t.Boleta || ""}
+          </button>
+        </td>
+        <td class="p-3 font-medium">
+          <button type="button" onclick="abrirFichaAlumno('${t.id}')" title="Ver tarjeta de contacto" class="text-left hover:text-[#6B1434] hover:underline">
+            ${t.NombreAlumno || ""}
+          </button>
+        </td>
         <td class="p-3">
           <div>${t.Tramite || ""}</div>
           <div>${linkReq}${linkExtra}</div>
@@ -376,7 +385,7 @@ window.aplicarAsignacionLote = async () => {
   await cargarTramites();
 };
 
-// --- IMPORTADOR DIRECTO DE EXCEL ---
+// --- IMPORTADOR DE EXCEL / ACCESS (SOPORTA FOLIOS TR- E INT-) ---
 window.importarExcelComision = async (event) => {
   const file = event.target.files[0];
   if (!file) return;
@@ -386,33 +395,56 @@ window.importarExcelComision = async (event) => {
   const hoja = workbook.Sheets[workbook.SheetNames[0]];
   const filas = XLSX.utils.sheet_to_json(hoja);
 
-  const foliosExistentes = new Set(todosLosTramites.map(t => String(t.Folio).trim()));
-  const limpiar = (val, def = "") => (!val || String(val).trim() === "(vacío)") ? def : String(val).trim();
+  const foliosExistentes = new Set(todosLosTramites.map(t => String(t.Folio).trim().toUpperCase()));
+  const limpiar = (val, def = "") => (!val || String(val).trim() === "(vacío)" || String(val).trim() === "null") ? def : String(val).trim();
+
+  // Si el archivo trae folios sin prefijo (ej. 2026-0045), pregunta si son internos (INT-) o externos (TR-)
+  let prefijoDefault = "";
+  const haySinPrefijo = filas.some(r => {
+    const f = limpiar(r.Folio || r.FOLIO || r.FolioInterno);
+    return f && !f.toUpperCase().startsWith("TR-") && !f.toUpperCase().startsWith("INT-");
+  });
+
+  if (haySinPrefijo) {
+    const esInterno = confirm("Se detectaron folios sin prefijo (TR- o INT-).\n\nPresiona ACEPTAR si son folios INTERNOS COSIE (INT-)\nPresiona CANCELAR si son folios EXTERNOS (TR-)");
+    prefijoDefault = esInterno ? "INT-" : "TR-";
+  }
 
   const registrosNuevos = [];
   filas.forEach(row => {
-    const folio = String(row.Folio || "").trim();
-    if (!folio || foliosExistentes.has(folio)) return;
+    let folioRaw = limpiar(row.Folio || row.FOLIO || row.FolioInterno || row.Folio_INT);
+    if (!folioRaw) return;
 
+    let folio = folioRaw.toUpperCase();
+    if (!folio.startsWith("TR-") && !folio.startsWith("INT-")) {
+      folio = `${prefijoDefault}${folio}`;
+    }
+
+    if (foliosExistentes.has(folio)) return;
     foliosExistentes.add(folio);
+
+    const responsable = limpiar(row.Responsable || row.Kardista, "Sin Asignar");
+    const estatusInicial = limpiar(row.Estatus, responsable !== "Sin Asignar" ? "En Revisión" : "Recibido");
+
     registrosNuevos.push({
       Folio: folio,
-      FechaRecepcion: limpiar(row.FechaRecepcion || row.MarcaTemporal, new Date().toLocaleDateString("es-MX")),
-      Boleta: limpiar(row.Boleta),
-      NombreAlumno: limpiar(row.NombreAlumno).toUpperCase(),
-      Correo: limpiar(row.Correo).toLowerCase(),
-      Programa: limpiar(row.Programa),
-      Tramite: limpiar(row.Tramite),
-      Estatus: limpiar(row.Estatus, "Recibido"),
-      EstatusArchivo: "Sin Solicitar",
-      Responsable: limpiar(row.Responsable, "Sin Asignar"),
-      Telefono: limpiar(row.Telefono),
-      Notificado: limpiar(row.Estatus) === "Enviado"
+      FechaRecepcion: limpiar(row.FechaRecepcion || row.Fecha || row.MarcaTemporal, new Date().toLocaleDateString("es-MX")),
+      Boleta: limpiar(row.Boleta || row.BOLETA),
+      NombreAlumno: limpiar(row.NombreAlumno || row.Alumno || row.Nombre).toUpperCase(),
+      Correo: limpiar(row.Correo || row.Email).toLowerCase(),
+      Programa: limpiar(row.Programa || row.Carrera),
+      Tramite: limpiar(row.Tramite || row.Solicitud || row.Asunto),
+      Estatus: estatusInicial,
+      EstatusArchivo: limpiar(row.EstatusArchivo, "Sin Solicitar"),
+      Responsable: responsable,
+      Telefono: limpiar(row.Telefono || row.Celular),
+      Observacion: limpiar(row.Observacion),
+      Notificado: estatusInicial === "Enviado"
     });
   });
 
   if (registrosNuevos.length === 0) {
-    alert("No se encontraron folios nuevos en el archivo (todos ya existían).");
+    alert("No se encontraron folios nuevos en el archivo (todos ya existían en la plataforma).");
     event.target.value = "";
     return;
   }
@@ -430,6 +462,146 @@ window.importarExcelComision = async (event) => {
   alert(`Se importaron ${registrosNuevos.length} folios nuevos correctamente.`);
   event.target.value = "";
   await cargarTramites();
+};
+
+// --- EXPORTAR RESPALDO COMPLETO PARA MICROSOFT ACCESS (.XLSX) ---
+window.exportarRespaldoAccess = () => {
+  if (todosLosTramites.length === 0) {
+    return alert("No hay registros cargados para exportar.");
+  }
+
+  const filasAccess = todosLosTramites.map(t => ({
+    Folio: t.Folio || "",
+    TipoTramite: String(t.Folio || "").startsWith("INT-") ? "INTERNO" : "EXTERNO",
+    FechaRecepcion: formatearFechaExcel(t.FechaRecepcion),
+    Boleta: t.Boleta || "",
+    NombreAlumno: t.NombreAlumno || "",
+    Correo: t.Correo || "",
+    Telefono: t.Telefono || "",
+    Programa: t.Programa || "",
+    Tramite: t.Tramite || "",
+    Responsable: t.Responsable || "Sin Asignar",
+    EstatusArchivo: t.EstatusArchivo || "Sin Solicitar",
+    BitacoraArchivo: t.BitacoraArchivo || "",
+    Estatus: t.Estatus || "Recibido",
+    Observacion: t.Observacion || "",
+    RequisitoUrl: t.RequisitoUrl || "",
+    DocumentoExtraUrl: t.DocumentoExtraUrl || "",
+    Notificado: t.Notificado ? "SI" : "NO"
+  }));
+
+  const hoja = XLSX.utils.json_to_sheet(filasAccess);
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, hoja, "RespaldoTramites");
+
+  const hoy = new Date().toISOString().slice(0, 10);
+  XLSX.writeFile(libro, `Respaldo_Access_ESCA_${hoy}.xlsx`);
+};
+
+// --- GENERADOR DE LISTADO PARA IMPRIMIR SEGÚN FILTROS ACTIVOS ---
+window.imprimirListadoFiltrado = () => {
+  if (ultimosFiltrados.length === 0) {
+    return alert("No hay trámites visibles en la tabla actual para imprimir. Ajusta los filtros primero.");
+  }
+
+  const respFiltro = document.getElementById("filtroKardista").value || "Todos los responsables";
+  const estFiltro = document.getElementById("filtroEstatus").options[document.getElementById("filtroEstatus").selectedIndex].text;
+  const tipoFiltro = document.getElementById("filtroTipo").value || "Todos (TR- e INT-)";
+  const archFiltro = document.getElementById("filtroArchivo").value || "Todos";
+  const fechaImpresion = new Date().toLocaleString("es-MX");
+
+  const filasHtml = ultimosFiltrados.map((t, idx) => `
+    <tr>
+      <td style="text-align:center;">${idx + 1}</td>
+      <td><strong>${t.Folio || ""}</strong></td>
+      <td>${formatearFechaExcel(t.FechaRecepcion)}</td>
+      <td style="font-family:monospace;">${t.Boleta || ""}</td>
+      <td>${t.NombreAlumno || ""}</td>
+      <td>${t.Tramite || ""}${t.Observacion ? `<br><small style="color:#991b1b;">Obs: ${t.Observacion}</small>` : ""}</td>
+      <td>${t.Responsable || "Sin Asignar"}</td>
+      <td>${t.EstatusArchivo || "Sin Solicitar"}</td>
+      <td><strong>${t.Estatus || ""}</strong></td>
+      <td style="width:70px;"></td>
+    </tr>
+  `).join("");
+
+  const ventanaPrint = window.open("", "_blank", "width=1050,height=750");
+  ventanaPrint.document.write(`
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8">
+      <title>Listado de Trámites - ESCA Santo Tomás</title>
+      <style>
+        body { font-family: Arial, sans-serif; color: #1e293b; margin: 20px; font-size: 11px; }
+        .header { border-bottom: 3px solid #6B1434; padding-bottom: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-end; }
+        .header h1 { margin: 0; font-size: 16px; color: #6B1434; }
+        .header p { margin: 2px 0 0 0; font-size: 11px; color: #475569; }
+        .meta { background: #f8fafc; border: 1px solid #cbd5e1; padding: 8px 12px; border-radius: 4px; margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 18px; }
+        table { width: 100%; border-collapse: collapse; }
+        th { background: #6B1434; color: #fff; text-align: left; padding: 6px; font-size: 10px; text-transform: uppercase; border: 1px solid #6B1434; }
+        td { border: 1px solid #cbd5e1; padding: 5px 6px; vertical-align: top; }
+        tr:nth-child(even) { background: #f8fafc; }
+        .firmas { margin-top: 35px; display: flex; justify-content: space-around; text-align: center; }
+        .linea-firma { width: 230px; border-top: 1px solid #334155; padding-top: 5px; font-size: 10px; }
+        @media print {
+          @page { size: landscape; margin: 12mm; }
+          body { margin: 0; }
+        }
+      </style>
+    </head>
+    <body>
+      <div class="header">
+        <div>
+          <h1>INSTITUTO POLITÉCNICO NACIONAL • ESCA UNIDAD SANTO TOMÁS</h1>
+          <p>Departamento de Gestión Escolar • Relación de Control de Trámites</p>
+        </div>
+        <div style="text-align:right; font-size:10px;">
+          <strong>Fecha de corte:</strong> ${fechaImpresion}<br>
+          <strong>Generado por:</strong> ${perfilActual ? perfilActual.nombre : ""} (${perfilActual ? perfilActual.rol : ""})
+        </div>
+      </div>
+
+      <div class="meta">
+        <span><strong>Responsable:</strong> ${respFiltro}</span>
+        <span><strong>Estatus:</strong> ${estFiltro}</span>
+        <span><strong>Tipo:</strong> ${tipoFiltro}</span>
+        <span><strong>Archivo:</strong> ${archFiltro}</span>
+        <span><strong>Total registros:</strong> ${ultimosFiltrados.length}</span>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width:28px; text-align:center;">#</th>
+            <th style="width:95px;">Folio</th>
+            <th style="width:68px;">Fecha</th>
+            <th style="width:78px;">Boleta</th>
+            <th>Nombre del Alumno</th>
+            <th>Trámite</th>
+            <th style="width:105px;">Responsable</th>
+            <th style="width:95px;">Archivo</th>
+            <th style="width:85px;">Estatus</th>
+            <th style="width:70px;">Acuse / Firma</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filasHtml}
+        </tbody>
+      </table>
+
+      <div class="firmas">
+        <div class="linea-firma">Elaboró / Entrega<br><strong>${perfilActual ? perfilActual.nombre : ""}</strong></div>
+        <div class="linea-firma">Recibió / Validó<br>Nombre y Firma</div>
+      </div>
+
+      <script>
+        window.onload = function() { window.print(); };
+      </script>
+    </body>
+    </html>
+  `);
+  ventanaPrint.document.close();
 };
 
 // --- NOTIFICAR TRÁMITES LISTOS (SELECCIONADOS O TODOS) ---
@@ -481,4 +653,55 @@ window.abrirVisorPDF = (url, titulo) => {
 window.cerrarVisorPDF = () => {
   document.getElementById("modalVisorPDF").classList.add("hidden");
   document.getElementById("iframeVisorPDF").src = "";
+};
+
+// --- TARJETA DE CONTACTO Y FICHA DEL ALUMNO ---
+window.abrirFichaAlumno = (idDoc) => {
+  const t = todosLosTramites.find(item => item.id === idDoc);
+  if (!t) return;
+
+  document.getElementById("fichaFolio").textContent = `${t.Folio || ""} • ${t.Estatus || "Recibido"}`;
+  document.getElementById("fichaNombre").textContent = t.NombreAlumno || "Sin nombre";
+  document.getElementById("fichaBoleta").textContent = t.Boleta || "Sin boleta";
+  document.getElementById("fichaPrograma").textContent = t.Programa || "No especificado";
+  document.getElementById("fichaCorreo").textContent = t.Correo || "No registrado";
+  document.getElementById("fichaTelefono").textContent = t.Telefono || "No registrado";
+  document.getElementById("fichaFecha").textContent = formatearFechaExcel(t.FechaRecepcion) || "-";
+  document.getElementById("fichaResponsable").textContent = t.Responsable || "Sin Asignar";
+  document.getElementById("fichaArchivo").textContent = t.EstatusArchivo || "Sin Solicitar";
+  document.getElementById("fichaTramite").textContent = t.Tramite || "-";
+
+  const btnWa = document.getElementById("fichaBtnWhatsApp");
+  const soloDigitos = String(t.Telefono || "").replace(/\D/g, "");
+  if (soloDigitos.length >= 10) {
+    const numeroMx = soloDigitos.length === 10 ? `52${soloDigitos}` : soloDigitos;
+    const msg = encodeURIComponent(`Hola ${t.NombreAlumno}, te contactamos del Departamento de Gestión Escolar de la ESCA Santo Tomás respecto a tu trámite con folio ${t.Folio}.`);
+    btnWa.href = `https://wa.me/${numeroMx}?text=${msg}`;
+    btnWa.classList.remove("hidden");
+  } else {
+    btnWa.classList.add("hidden");
+  }
+
+  const bloqueObs = document.getElementById("fichaBloqueObs");
+  if (t.Observacion) {
+    document.getElementById("fichaObservacion").textContent = t.Observacion;
+    bloqueObs.classList.remove("hidden");
+  } else {
+    bloqueObs.classList.add("hidden");
+  }
+
+  document.getElementById("modalFichaAlumno").classList.remove("hidden");
+};
+
+window.cerrarFichaAlumno = () => {
+  document.getElementById("modalFichaAlumno").classList.add("hidden");
+};
+
+window.copiarDatoFicha = (idElemento, boton) => {
+  const texto = document.getElementById(idElemento).textContent.trim();
+  if (!texto || texto === "No registrado") return;
+  navigator.clipboard.writeText(texto);
+  const original = boton.textContent;
+  boton.textContent = "✅ ¡Copiado!";
+  setTimeout(() => { boton.textContent = original; }, 1500);
 };
