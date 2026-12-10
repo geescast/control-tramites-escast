@@ -188,5 +188,22 @@
 
   <!-- Lógica de Firebase y Operación -->
   <script type="module" src="app.js"></script>
+<!-- MODAL VISOR DE DOCUMENTOS PDF -->
+<div id="modalVisorPDF" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl shadow-2xl w-full max-w-4xl h-[85vh] flex flex-col overflow-hidden">
+    <div class="bg-[#6B1434] text-white px-4 py-3 flex justify-between items-center">
+      <span id="tituloModalPDF" class="font-bold text-sm">📄 Visor de Documento</span>
+      <div class="flex items-center gap-3">
+        <a id="linkAbrirNuevaPestana" href="#" target="_blank" class="text-xs bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded">
+          Abrir aparte ↗
+        </a>
+        <button onclick="cerrarVisorPDF()" class="text-white hover:text-amber-200 font-bold text-lg leading-none">
+          ✕
+        </button>
+      </div>
+    </div>
+    <iframe id="iframeVisorPDF" src="" class="w-full flex-1 border-0 bg-slate-200"></iframe>
+  </div>
+</div>
 </body>
 </html>
