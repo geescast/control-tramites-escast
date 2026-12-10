@@ -21,8 +21,8 @@ const USUARIOS_SISTEMA = {
  // 3. USUARIOS Y ROLES DEL SISTEMA
 const USUARIOS_SISTEMA = {
   "mohernandezh@ipn.mx": { nombre: "Mario Oscar Hernández", rol: "ADMIN" },
-  "mgarciat@ipn.mx": { nombre: "M. García", rol: "ADMIN" },
-  "agutierrezp@ipn.mx": { nombre: "A. Gutiérrez", rol: "ADMIN" },
+  "mgarciat@ipn.mx": { nombre: "Dra María Patricia García Torres", rol: "ADMIN" },
+  "agutierrezp@ipn.mx": { nombre: "Aline", rol: "ADMIN" },
   "egenisp@ipn.mx": { nombre: "Elizabeth Genis", rol: "KARDISTA" },
   "fsantiagog@ipn.mx": { nombre: "Francisco", rol: "KARDISTA" },
   "jdramirez@ipn.mx": { nombre: "Daniel Ramirez", rol: "KARDISTA" },
