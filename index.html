@@ -67,13 +67,18 @@
             🟢 Ventanilla Abierta
           </button>
 
-          <label class="cursor-pointer bg-slate-800 hover:bg-slate-900 text-white px-3 py-1.5 rounded text-xs font-bold transition" title="Importar folios TR- o INT- desde Excel">
-            📥 Importar TR / INT
-            <input type="file" accept=".xlsx,.xls,.csv" onchange="importarExcelComision(event)" class="hidden">
+          <label class="cursor-pointer bg-slate-800 hover:bg-slate-900 text-white px-3 py-1.5 rounded text-xs font-bold transition" title="Subir archivo Excel con folios internos INT-">
+            📥 Cargar INT- (Excel)
+            <input type="file" accept=".xlsx,.xls,.csv" onchange="importarExcelINT(event)" class="hidden">
+          </label>
+
+          <label class="cursor-pointer bg-cyan-800 hover:bg-cyan-900 text-white px-3 py-1.5 rounded text-xs font-bold transition" title="Subir archivo Excel exportado desde Microsoft Access">
+            📂 Cargar Respaldo Access
+            <input type="file" accept=".xlsx,.xls,.csv" onchange="cargarRespaldoAccess(event)" class="hidden">
           </label>
 
           <button onclick="exportarRespaldoAccess()" class="bg-teal-700 hover:bg-teal-800 text-white px-3 py-1.5 rounded text-xs font-bold transition shadow-sm" title="Descargar base completa para Microsoft Access">
-            🗄️ Respaldo Access
+            🗄️ Descargar Respaldo Access
           </button>
 
           <button onclick="notificarTramitesListos()" class="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded text-xs font-bold transition shadow-sm">
@@ -125,14 +130,15 @@
         </select>
 
         <select id="filtroEstatus" onchange="renderizarTabla()" class="px-3 py-2 border rounded-lg text-xs bg-white">
-          <option value="ACTIVOS">⚡ Pendientes / Activos (Ocultar Enviados)</option>
-          <option value="">📋 Todos (Asignados + Trabajados)</option>
+          <option value="ACTIVOS">⚡ Pendientes / Activos (Ocultar Enviados y Cancelados)</option>
+          <option value="">📋 Todos (Asignados + Trabajados + Cancelados)</option>
           <option value="Recibido">Recibido</option>
           <option value="En Revisión">En Revisión</option>
           <option value="En Firma">En Firma</option>
           <option value="Con Observaciones">Con Observaciones</option>
           <option value="Listo para Enviar">Listo para Enviar</option>
           <option value="Enviado">✅ Enviado (Trabajados)</option>
+          <option value="Cancelado">🚫 Cancelado</option>
         </select>
 
         <select id="filtroTipo" onchange="renderizarTabla()" class="px-3 py-2 border rounded-lg text-xs bg-white">
@@ -174,6 +180,7 @@
             <option value="Con Observaciones">Con Observaciones</option>
             <option value="Listo para Enviar">Listo para Enviar</option>
             <option value="Enviado">Enviado</option>
+            <option value="Cancelado">🚫 Cancelado</option>
           </select>
           <button onclick="aplicarCambioEstatusLote()" class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1.5 rounded text-xs font-bold">
             Aplicar Estatus
