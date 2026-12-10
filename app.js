@@ -178,14 +178,15 @@ window.cargarTramites = async () => {
 };
 
 function actualizarEstadisticas() {
-  let rec = 0, rev = 0, lis = 0, env = 0;
+  let rec = 0, rev = 0, lis = 0, env = 0, canc = 0;
   todosLosTramites.forEach(t => {
     if (t.Estatus === "Recibido") rec++;
     else if (t.Estatus === "En Revisión") rev++;
     else if (t.Estatus === "Listo para Enviar") lis++;
     else if (t.Estatus === "Enviado") env++;
+    else if (t.Estatus === "Cancelado") canc++;
   });
-  document.getElementById("statTotal").textContent = todosLosTramites.length - env;
+  document.getElementById("statTotal").textContent = todosLosTramites.length - env - canc;
   document.getElementById("statRecibido").textContent = rec;
   document.getElementById("statRevision").textContent = rev;
   document.getElementById("statListo").textContent = lis;
@@ -244,8 +245,10 @@ window.renderizarTabla = () => {
       ? `<div class="mt-1 text-[11px] text-red-700 bg-red-50 px-2 py-0.5 rounded border border-red-200"><strong>Obs:</strong> ${t.Observacion}</div>`
       : "";
 
+    const filaCancelada = t.Estatus === "Cancelado" ? "bg-red-50/60" : "hover:bg-slate-50";
+
     return `
-      <tr class="hover:bg-slate-50">
+      <tr class="${filaCancelada}">
         <td class="p-3"><input type="checkbox" class="chk-folio" value="${t.id}" onchange="actualizarContadorSeleccionados()"></td>
         <td class="p-3 font-bold text-guinda whitespace-nowrap">${t.Folio || ""}</td>
         <td class="p-3 text-slate-500 whitespace-nowrap">${formatearFechaExcel(t.FechaRecepcion)}</td>
@@ -294,11 +297,12 @@ function badgeEstatus(est) {
     "Recibido": "bg-amber-100 text-amber-800",
     "En Revisión": "bg-blue-100 text-blue-800",
     "En Firma": "bg-indigo-100 text-indigo-800",
-    "Con Observaciones": "bg-red-100 text-red-800 font-bold",
+    "Con Observaciones": "bg-orange-100 text-orange-800 border border-orange-300 font-bold",
     "Listo para Enviar": "bg-emerald-100 text-emerald-800 font-bold",
-    "Enviado": "bg-purple-100 text-purple-800"
+    "Enviado": "bg-purple-100 text-purple-800",
+    "Cancelado": "bg-red-600 text-white font-bold shadow-sm"
   };
-  return `<span class="px-2 py-1 rounded-full text-[11px] ${colores[est] || 'bg-slate-100'}">${est || 'Recibido'}</span>`;
+  return `<span class="px-2.5 py-1 rounded-full text-[11px] ${colores[est] || 'bg-slate-100'}">${est || 'Recibido'}</span>`;
 }
 
 // --- SELECCIÓN MÚLTIPLE Y CAMBIOS EN LOTE ---
@@ -323,6 +327,9 @@ window.aplicarCambioEstatusLote = async () => {
   if (nuevoEstatus === "Con Observaciones") {
     observacionTexto = prompt("Escribe qué documento o corrección debe subir el alumno (ej. 'Subir hoja de asignación firmada'):");
     if (!observacionTexto) return;
+  } else if (nuevoEstatus === "Cancelado") {
+    observacionTexto = prompt("Indica el motivo de la CANCELACIÓN (quedará registrado en la observación del folio):");
+    if (!observacionTexto) return;
   } else {
     if (!confirm(`¿Cambiar el estatus de ${seleccionados.length} folios a "${nuevoEstatus}"?`)) return;
   }
@@ -333,6 +340,8 @@ window.aplicarCambioEstatusLote = async () => {
     const cambios = { Estatus: nuevoEstatus };
     if (nuevoEstatus === "Con Observaciones") {
       cambios.Observacion = observacionTexto.trim();
+    } else if (nuevoEstatus === "Cancelado") {
+      cambios.Observacion = `CANCELADO: ${observacionTexto.trim()}`;
     }
     batch.update(ref, cambios);
   });
@@ -385,8 +394,8 @@ window.aplicarAsignacionLote = async () => {
   await cargarTramites();
 };
 
-// --- IMPORTADOR DE EXCEL / ACCESS (SOPORTA FOLIOS TR- E INT-) ---
-window.importarExcelComision = async (event) => {
+// --- BOTÓN 1: CARGAR EXCEL DE FOLIOS INTERNOS (INT-) ---
+window.importarExcelINT = async (event) => {
   const file = event.target.files[0];
   if (!file) return;
 
@@ -398,26 +407,15 @@ window.importarExcelComision = async (event) => {
   const foliosExistentes = new Set(todosLosTramites.map(t => String(t.Folio).trim().toUpperCase()));
   const limpiar = (val, def = "") => (!val || String(val).trim() === "(vacío)" || String(val).trim() === "null") ? def : String(val).trim();
 
-  // Si el archivo trae folios sin prefijo (ej. 2026-0045), pregunta si son internos (INT-) o externos (TR-)
-  let prefijoDefault = "";
-  const haySinPrefijo = filas.some(r => {
-    const f = limpiar(r.Folio || r.FOLIO || r.FolioInterno);
-    return f && !f.toUpperCase().startsWith("TR-") && !f.toUpperCase().startsWith("INT-");
-  });
-
-  if (haySinPrefijo) {
-    const esInterno = confirm("Se detectaron folios sin prefijo (TR- o INT-).\n\nPresiona ACEPTAR si son folios INTERNOS COSIE (INT-)\nPresiona CANCELAR si son folios EXTERNOS (TR-)");
-    prefijoDefault = esInterno ? "INT-" : "TR-";
-  }
-
   const registrosNuevos = [];
   filas.forEach(row => {
-    let folioRaw = limpiar(row.Folio || row.FOLIO || row.FolioInterno || row.Folio_INT);
+    let folioRaw = limpiar(row.Folio || row.FOLIO || row.FolioInterno || row.Folio_INT || row.Consecutivo);
     if (!folioRaw) return;
 
     let folio = folioRaw.toUpperCase();
-    if (!folio.startsWith("TR-") && !folio.startsWith("INT-")) {
-      folio = `${prefijoDefault}${folio}`;
+    // Fuerza prefijo INT- si el número viene sin prefijo
+    if (!folio.startsWith("INT-") && !folio.startsWith("TR-")) {
+      folio = `INT-${folio}`;
     }
 
     if (foliosExistentes.has(folio)) return;
@@ -444,7 +442,7 @@ window.importarExcelComision = async (event) => {
   });
 
   if (registrosNuevos.length === 0) {
-    alert("No se encontraron folios nuevos en el archivo (todos ya existían en la plataforma).");
+    alert("No se encontraron folios INT- nuevos en el Excel (todos ya estaban cargados).");
     event.target.value = "";
     return;
   }
@@ -459,12 +457,85 @@ window.importarExcelComision = async (event) => {
     await batch.commit();
   }
 
-  alert(`Se importaron ${registrosNuevos.length} folios nuevos correctamente.`);
+  alert(`Se cargaron ${registrosNuevos.length} folios internos (INT-) correctamente.`);
   event.target.value = "";
   await cargarTramites();
 };
 
-// --- EXPORTAR RESPALDO COMPLETO PARA MICROSOFT ACCESS (.XLSX) ---
+// --- BOTÓN 2: CARGAR EXCEL DE RESPALDO DESDE ACCESS (INSERTA NUEVOS Y ACTUALIZA EXISTENTES) ---
+window.cargarRespaldoAccess = async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const data = await file.arrayBuffer();
+  const workbook = XLSX.read(data);
+  const hoja = workbook.Sheets[workbook.SheetNames[0]];
+  const filas = XLSX.utils.sheet_to_json(hoja);
+
+  if (filas.length === 0) {
+    alert("El archivo de respaldo está vacío.");
+    event.target.value = "";
+    return;
+  }
+
+  if (!confirm(`Se procesarán ${filas.length} registros desde el respaldo de Access (se insertarán los nuevos y se actualizarán los existentes). ¿Continuar?`)) {
+    event.target.value = "";
+    return;
+  }
+
+  const mapaExistentes = new Map();
+  todosLosTramites.forEach(t => mapaExistentes.set(String(t.Folio).trim().toUpperCase(), t));
+
+  const limpiar = (val, def = "") => (!val || String(val).trim() === "(vacío)" || String(val).trim() === "null") ? def : String(val).trim();
+  const registrosGuardar = [];
+  let nuevos = 0, actualizados = 0;
+
+  filas.forEach(row => {
+    const folio = limpiar(row.Folio || row.FOLIO).toUpperCase();
+    if (!folio) return;
+
+    const previo = mapaExistentes.get(folio) || {};
+    if (mapaExistentes.has(folio)) actualizados++;
+    else nuevos++;
+
+    const estatusFinal = limpiar(row.Estatus, previo.Estatus || "Recibido");
+
+    registrosGuardar.push({
+      Folio: folio,
+      FechaRecepcion: limpiar(row.FechaRecepcion || row.Fecha, previo.FechaRecepcion || new Date().toLocaleDateString("es-MX")),
+      Boleta: limpiar(row.Boleta, previo.Boleta || ""),
+      NombreAlumno: limpiar(row.NombreAlumno || row.Alumno, previo.NombreAlumno || "").toUpperCase(),
+      Correo: limpiar(row.Correo, previo.Correo || "").toLowerCase(),
+      Telefono: limpiar(row.Telefono, previo.Telefono || ""),
+      Programa: limpiar(row.Programa, previo.Programa || ""),
+      Tramite: limpiar(row.Tramite, previo.Tramite || ""),
+      Responsable: limpiar(row.Responsable, previo.Responsable || "Sin Asignar"),
+      EstatusArchivo: limpiar(row.EstatusArchivo, previo.EstatusArchivo || "Sin Solicitar"),
+      BitacoraArchivo: limpiar(row.BitacoraArchivo, previo.BitacoraArchivo || ""),
+      Estatus: estatusFinal,
+      Observacion: limpiar(row.Observacion, previo.Observacion || ""),
+      RequisitoUrl: limpiar(row.RequisitoUrl, previo.RequisitoUrl || ""),
+      DocumentoExtraUrl: limpiar(row.DocumentoExtraUrl, previo.DocumentoExtraUrl || ""),
+      Notificado: limpiar(row.Notificado).toUpperCase() === "SI" || estatusFinal === "Enviado"
+    });
+  });
+
+  const TAMANO_LOTE = 450;
+  for (let i = 0; i < registrosGuardar.length; i += TAMANO_LOTE) {
+    const bloque = registrosGuardar.slice(i, i + TAMANO_LOTE);
+    const batch = writeBatch(db);
+    bloque.forEach(reg => {
+      batch.set(doc(db, "tramites", reg.Folio), reg, { merge: true });
+    });
+    await batch.commit();
+  }
+
+  alert(`Respaldo de Access cargado correctamente:\n- Folios nuevos agregados: ${nuevos}\n- Folios existentes actualizados: ${actualizados}`);
+  event.target.value = "";
+  await cargarTramites();
+};
+
+// --- BOTÓN 3: DESCARGAR RESPALDO COMPLETO PARA MICROSOFT ACCESS (.XLSX) ---
 window.exportarRespaldoAccess = () => {
   if (todosLosTramites.length === 0) {
     return alert("No hay registros cargados para exportar.");
