@@ -29,9 +29,9 @@ const USUARIOS_SISTEMA = {
   "dmonterrubioc@ipn.mx": { nombre: "Daniel Monterrubio", rol: "KARDISTA" },
   "icruzg@ipn.mx": { nombre: "Alejandra Cruz", rol: "KARDISTA" },
   "jabonillar@ipn.mx": { nombre: "Alejandra Bonilla", rol: "KARDISTA" },
-  "agutierrezp@ipn.mx": { nombre: "A. Gutiérrez", rol: "ADMIN" },
-  "enmorales@ipn.mx": { nombre: "E. N. Morales", rol: "KARDISTA" },
-  "cagalvez@ipn.mx": { nombre: "C. A. Gálvez", rol: "KARDISTA" }
+  "agutierrezp@ipn.mx": { nombre: "A. Gutiérrez", rol: "KARDISTA" },
+  "enmorales@ipn.mx": { nombre: "E. N. Morales", rol: "ARCHIVO" },
+  "cagalvez@ipn.mx": { nombre: "C. A. Gálvez", rol: "ARCHIVO" }
 };
 
 const LISTA_KARDISTAS = [
@@ -85,7 +85,14 @@ onAuthStateChanged(auth, async (user) => {
     if (perfilActual.rol !== "ADMIN") {
       document.getElementById("bloqueAsignarAdmin").classList.add("hidden");
       document.getElementById("bloqueBotonesAdmin").classList.add("hidden");
-      document.getElementById("filtroKardista").value = perfilActual.nombre;
+
+      if (perfilActual.rol === "KARDISTA") {
+        document.getElementById("filtroKardista").value = perfilActual.nombre;
+      } else if (perfilActual.rol === "ARCHIVO") {
+        // Al entrar personal de Archivo, pre-filtra los expedientes solicitados
+        const selArchivo = document.getElementById("filtroArchivo");
+        if (selArchivo) selArchivo.value = "Solicitado a Archivo";
+      }
     } else {
       await cargarEstadoVentanilla();
     }
@@ -152,7 +159,7 @@ window.alternarVentanilla = async () => {
 // --- CARGA DE DATOS DESDE FIRESTORE ---
 window.cargarTramites = async () => {
   const tbody = document.getElementById("cuerpoTabla");
-  tbody.innerHTML = '<tr><td colspan="8" class="p-6 text-center text-slate-500">Actualizando registros...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="9" class="p-6 text-center text-slate-500">Actualizando registros...</td></tr>';
 
   try {
     const q = query(collection(db, "tramites"), orderBy("Folio", "desc"));
@@ -166,7 +173,7 @@ window.cargarTramites = async () => {
     actualizarEstadisticas();
     renderizarTabla();
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="8" class="p-6 text-center text-red-600">Error al leer datos: ${err.message}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="p-6 text-center text-red-600">Error al leer datos: ${err.message}</td></tr>`;
   }
 };
 
@@ -201,12 +208,15 @@ window.renderizarTabla = () => {
   const kardista = document.getElementById("filtroKardista").value;
   const estatus = document.getElementById("filtroEstatus").value;
   const tipo = document.getElementById("filtroTipo").value;
+  const selArchivo = document.getElementById("filtroArchivo");
+  const estatusArchivo = selArchivo ? selArchivo.value : "";
 
   const filtrados = todosLosTramites.filter(t => {
     if (estatus === "ACTIVOS" && (t.Estatus === "Enviado" || t.Estatus === "Cancelado")) return false;
     if (estatus && estatus !== "ACTIVOS" && t.Estatus !== estatus) return false;
     if (kardista && t.Responsable !== kardista) return false;
     if (tipo && !String(t.Folio).startsWith(tipo)) return false;
+    if (estatusArchivo && (t.EstatusArchivo || "Sin Solicitar") !== estatusArchivo) return false;
     if (txt) {
       const bloque = `${t.Folio} ${t.Boleta} ${t.NombreAlumno}`.toLowerCase();
       if (!bloque.includes(txt)) return false;
@@ -218,17 +228,17 @@ window.renderizarTabla = () => {
   document.getElementById("chkTodos").checked = false;
 
   if (filtrados.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" class="p-6 text-center text-slate-500">No se encontraron trámites con esos filtros.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="p-6 text-center text-slate-500">No se encontraron trámites con esos filtros.</td></tr>';
     actualizarContadorSeleccionados();
     return;
   }
 
   tbody.innerHTML = filtrados.map(t => {
     const linkReq = t.RequisitoUrl
-      ? `<a href="${t.RequisitoUrl}" target="_blank" class="inline-block mt-1 mr-1 px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded text-[11px] font-semibold hover:bg-blue-100">📄 Ver Requisito</a>`
+      ? `<button type="button" onclick="abrirVisorPDF('${t.RequisitoUrl}', 'Requisito • ${t.Folio} (${t.Boleta || ""})')" class="inline-block mt-1 mr-1 px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded text-[11px] font-semibold hover:bg-blue-100">📄 Ver Requisito</button>`
       : "";
     const linkExtra = t.DocumentoExtraUrl
-      ? `<a href="${t.DocumentoExtraUrl}" target="_blank" class="inline-block mt-1 px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[11px] font-semibold hover:bg-emerald-100">📎 Ver Doc. Extra</a>`
+      ? `<button type="button" onclick="abrirVisorPDF('${t.DocumentoExtraUrl}', 'Documento Extra • ${t.Folio} (${t.Boleta || ""})')" class="inline-block mt-1 px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[11px] font-semibold hover:bg-emerald-100">📎 Ver Doc. Extra</button>`
       : "";
     const notaObs = t.Observacion
       ? `<div class="mt-1 text-[11px] text-red-700 bg-red-50 px-2 py-0.5 rounded border border-red-200"><strong>Obs:</strong> ${t.Observacion}</div>`
@@ -247,6 +257,7 @@ window.renderizarTabla = () => {
           ${notaObs}
         </td>
         <td class="p-3"><span class="px-2 py-0.5 bg-slate-100 rounded border text-slate-700 whitespace-nowrap">${t.Responsable || "Sin Asignar"}</span></td>
+        <td class="p-3 whitespace-nowrap">${badgeArchivo(t.EstatusArchivo, t.BitacoraArchivo)}</td>
         <td class="p-3 whitespace-nowrap">${badgeEstatus(t.Estatus)}</td>
       </tr>
     `;
@@ -254,6 +265,21 @@ window.renderizarTabla = () => {
 
   actualizarContadorSeleccionados();
 };
+
+function badgeArchivo(estArch, bitacora) {
+  const est = estArch || "Sin Solicitar";
+  if (est === "Sin Solicitar") {
+    return `<span class="text-[11px] text-slate-400">Sin Solicitar</span>`;
+  }
+  const estilos = {
+    "Solicitado a Archivo": "bg-amber-100 text-amber-800 border border-amber-300 font-semibold",
+    "En Préstamo": "bg-orange-100 text-orange-800 border border-orange-300 font-bold",
+    "Devuelto a Archivo": "bg-teal-100 text-teal-800 border border-teal-300",
+    "No Localizado": "bg-red-600 text-white font-bold"
+  };
+  const info = bitacora ? `<div class="text-[10px] text-slate-500 mt-0.5">${bitacora}</div>` : "";
+  return `<span class="px-2 py-0.5 rounded text-[11px] ${estilos[est] || 'bg-slate-100'}">${est}</span>${info}`;
+}
 
 function badgeEstatus(est) {
   const colores = {
@@ -308,6 +334,31 @@ window.aplicarCambioEstatusLote = async () => {
   await cargarTramites();
 };
 
+// --- CONTROL DE PRÉSTAMO DE EXPEDIENTES (ARCHIVO) ---
+window.aplicarEstatusArchivoLote = async () => {
+  const nuevoEstArchivo = document.getElementById("accionEstatusArchivo").value;
+  const seleccionados = Array.from(document.querySelectorAll(".chk-folio:checked")).map(c => c.value);
+
+  if (!nuevoEstArchivo) return alert("Selecciona una acción de Archivo en el desplegable.");
+  if (seleccionados.length === 0) return alert("Marca al menos un folio con la casilla de verificación.");
+
+  const fechaHoy = new Date().toLocaleDateString("es-MX", { day: "2-digit", month: "2-digit" });
+  const marcaMovimiento = `${perfilActual.nombre} (${fechaHoy})`;
+
+  const batch = writeBatch(db);
+  seleccionados.forEach(idDoc => {
+    const ref = doc(db, "tramites", idDoc);
+    batch.update(ref, {
+      EstatusArchivo: nuevoEstArchivo,
+      BitacoraArchivo: marcaMovimiento
+    });
+  });
+
+  await batch.commit();
+  document.getElementById("accionEstatusArchivo").value = "";
+  await cargarTramites();
+};
+
 window.aplicarAsignacionLote = async () => {
   const nuevoKardista = document.getElementById("accionNuevoKardista").value;
   const seleccionados = Array.from(document.querySelectorAll(".chk-folio:checked")).map(c => c.value);
@@ -354,6 +405,7 @@ window.importarExcelComision = async (event) => {
       Programa: limpiar(row.Programa),
       Tramite: limpiar(row.Tramite),
       Estatus: limpiar(row.Estatus, "Recibido"),
+      EstatusArchivo: "Sin Solicitar",
       Responsable: limpiar(row.Responsable, "Sin Asignar"),
       Telefono: limpiar(row.Telefono),
       Notificado: limpiar(row.Estatus) === "Enviado"
@@ -415,4 +467,19 @@ window.notificarTramitesListos = async () => {
   } catch (err) {
     alert("Error al conectar con el servicio de envío de correos: " + err.message);
   }
+};
+
+// --- VISOR DE DOCUMENTOS EN VENTANA EMERGENTE ---
+window.abrirVisorPDF = (url, titulo) => {
+  if (!url) return;
+  const urlPreview = url.replace("/view?usp=drivesdk", "/preview").replace("/view", "/preview");
+  document.getElementById("tituloModalPDF").textContent = "📄 " + titulo;
+  document.getElementById("iframeVisorPDF").src = urlPreview;
+  document.getElementById("linkAbrirNuevaPestana").href = url;
+  document.getElementById("modalVisorPDF").classList.remove("hidden");
+};
+
+window.cerrarVisorPDF = () => {
+  document.getElementById("modalVisorPDF").classList.add("hidden");
+  document.getElementById("iframeVisorPDF").src = "";
 };
