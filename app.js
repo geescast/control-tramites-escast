@@ -18,8 +18,6 @@ const URL_PUENTE_APPS_SCRIPT = "https://script.google.com/macros/s/AKfycbxurLbgd
 
 // 3. USUARIOS Y ROLES DEL SISTEMA
 const USUARIOS_SISTEMA = {
- // 3. USUARIOS Y ROLES DEL SISTEMA
-const USUARIOS_SISTEMA = {
   "mohernandezh@ipn.mx": { nombre: "Mario Oscar Hernández", rol: "ADMIN" },
   "mgarciat@ipn.mx": { nombre: "Dra María Patricia García Torres", rol: "ADMIN" },
   "agutierrezp@ipn.mx": { nombre: "Aline", rol: "ADMIN" },
@@ -91,7 +89,6 @@ onAuthStateChanged(auth, async (user) => {
       if (perfilActual.rol === "KARDISTA") {
         document.getElementById("filtroKardista").value = perfilActual.nombre;
       } else if (perfilActual.rol === "ARCHIVO") {
-        // Al entrar personal de Archivo, pre-filtra los expedientes solicitados
         const selArchivo = document.getElementById("filtroArchivo");
         if (selArchivo) selArchivo.value = "Solicitado a Archivo";
       }
