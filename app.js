@@ -29,7 +29,7 @@ const USUARIOS_SISTEMA = {
   "dmonterrubioc@ipn.mx": { nombre: "Daniel Monterrubio", rol: "KARDISTA" },
   "icruzg@ipn.mx": { nombre: "Alejandra Cruz", rol: "KARDISTA" },
   "jabonillar@ipn.mx": { nombre: "Alejandra Bonilla", rol: "KARDISTA" },
-  "agutierrezp@ipn.mx": { nombre: "A. Gutiérrez", rol: "KARDISTA" },
+  "agutierrezp@ipn.mx": { nombre: "A. Gutiérrez", rol: "ADMIN" },
   "enmorales@ipn.mx": { nombre: "E. N. Morales", rol: "KARDISTA" },
   "cagalvez@ipn.mx": { nombre: "C. A. Gálvez", rol: "KARDISTA" }
 };
