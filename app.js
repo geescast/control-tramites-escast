@@ -18,8 +18,11 @@ const URL_PUENTE_APPS_SCRIPT = "https://script.google.com/macros/s/AKfycbxurLbgd
 
 // 3. USUARIOS Y ROLES DEL SISTEMA
 const USUARIOS_SISTEMA = {
-  "mohernandezh@ipn.mx": { nombre: "Administrador Gestión Escolar", rol: "ADMIN" },
-  "mgarciat@ipn.mx": { nombre: "Dra. Patricia García", rol: "ADMIN" },
+ // 3. USUARIOS Y ROLES DEL SISTEMA
+const USUARIOS_SISTEMA = {
+  "mohernandezh@ipn.mx": { nombre: "Mario Oscar Hernández", rol: "ADMIN" },
+  "mgarciat@ipn.mx": { nombre: "M. García", rol: "ADMIN" },
+  "agutierrezp@ipn.mx": { nombre: "A. Gutiérrez", rol: "ADMIN" },
   "egenisp@ipn.mx": { nombre: "Elizabeth Genis", rol: "KARDISTA" },
   "fsantiagog@ipn.mx": { nombre: "Francisco", rol: "KARDISTA" },
   "jdramirez@ipn.mx": { nombre: "Daniel Ramirez", rol: "KARDISTA" },
@@ -29,9 +32,8 @@ const USUARIOS_SISTEMA = {
   "dmonterrubioc@ipn.mx": { nombre: "Daniel Monterrubio", rol: "KARDISTA" },
   "icruzg@ipn.mx": { nombre: "Alejandra Cruz", rol: "KARDISTA" },
   "jabonillar@ipn.mx": { nombre: "Alejandra Bonilla", rol: "KARDISTA" },
-  "agutierrezp@ipn.mx": { nombre: "A. Gutiérrez", rol: "ADMIN" },
-  "enmorales@ipn.mx": { nombre: "E. N. Morales", rol: "ARCHIVO" },
-  "cagalvez@ipn.mx": { nombre: "C. A. Gálvez", rol: "ARCHIVO" }
+  "enmorales@ipn.mx": { nombre: "Enrique", rol: "ARCHIVO" },
+  "cagalvez@ipn.mx": { nombre: "Cristian", rol: "ARCHIVO" }
 };
 
 const LISTA_KARDISTAS = [
