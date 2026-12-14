@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-import { getFirestore, collection, getDocs, doc, getDoc, setDoc, writeBatch, query, orderBy } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+import { getFirestore, collection, getDocs, doc, getDoc, setDoc, writeBatch, query, orderBy, where } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
 // 1. CONFIGURACIÓN DE FIREBASE
 const firebaseConfig = {
@@ -49,14 +49,11 @@ const LISTA_KARDISTAS = [
 
 // 4. DÍAS INHÁBILES Y PERIODO VACACIONAL IPN (FORMATO YYYY-MM-DD)
 const DIAS_INHABILES_IPN = new Set([
-  // Días oficiales 2026
   "2026-01-01", "2026-02-02", "2026-03-16", "2026-05-01", "2026-05-05",
   "2026-05-15", "2026-09-16", "2026-11-02", "2026-11-16", "2026-12-25",
-  // Periodo vacacional invierno 2026-2027 (ajustable según calendario IPN)
   "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24",
   "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31",
   "2027-01-01", "2027-01-04", "2027-01-05", "2027-01-06",
-  // Días oficiales 2027
   "2027-02-01", "2027-03-15", "2027-05-01", "2027-05-05", "2027-05-15"
 ]);
 
@@ -100,7 +97,7 @@ function parsearFechaLocal(valor) {
 
 function esDiaHabil(fecha) {
   const diaSemana = fecha.getDay();
-  if (diaSemana === 0 || diaSemana === 6) return false; // Sábado o Domingo
+  if (diaSemana === 0 || diaSemana === 6) return false;
   const iso = `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, "0")}-${String(fecha.getDate()).padStart(2, "0")}`;
   return !DIAS_INHABILES_IPN.has(iso);
 }
@@ -128,7 +125,6 @@ function calcularMetricasPlazo(tramite) {
   const fechaLimite70 = sumarDiasHabiles(fechaInicio, 70);
   const fechaLimiteTexto = fechaLimite70.toLocaleDateString("es-MX", { day: "2-digit", month: "2-digit", year: "numeric" });
 
-  // Si ya concluyó o se canceló, no se marca como vencido
   if (tramite.Estatus === "Enviado" || tramite.Estatus === "Cancelado") {
     return { textoFecha, diasHabiles: null, estadoPlazo: "CONCLUIDO", fechaLimiteTexto };
   }
@@ -153,7 +149,7 @@ function calcularMetricasPlazo(tramite) {
   return { textoFecha, diasHabiles, estadoPlazo, fechaLimiteTexto };
 }
 
-// --- AUTENTICACIÓN ---
+// --- AUTENTICACIÓN Y CONTROL DE PERMISOS POR ROL ---
 document.getElementById("formLogin").addEventListener("submit", async (e) => {
   e.preventDefault();
   const email = document.getElementById("loginEmail").value.trim().toLowerCase();
@@ -172,25 +168,22 @@ document.getElementById("formLogin").addEventListener("submit", async (e) => {
 onAuthStateChanged(auth, async (user) => {
   if (user) {
     const email = user.email.toLowerCase();
-    perfilActual = USUARIOS_SISTEMA[email] || { nombre: email, rol: "KARDISTA" };
+    perfilActual = USUARIOS_SISTEMA[email];
+
+    if (!perfilActual) {
+      alert("Tu correo no está autorizado en el directorio del sistema.");
+      await signOut(auth);
+      return;
+    }
 
     document.getElementById("vistaLogin").classList.add("hidden");
     document.getElementById("vistaApp").classList.remove("hidden");
     document.getElementById("infoUsuarioActivo").textContent = `Usuario: ${perfilActual.nombre} (${perfilActual.rol})`;
 
     inicializarDesplegables();
+    aplicarRestriccionesInterfazPorRol();
 
-    if (perfilActual.rol !== "ADMIN") {
-      document.getElementById("bloqueAsignarAdmin").classList.add("hidden");
-      document.getElementById("bloqueBotonesAdmin").classList.add("hidden");
-
-      if (perfilActual.rol === "KARDISTA") {
-        document.getElementById("filtroKardista").value = perfilActual.nombre;
-      } else if (perfilActual.rol === "ARCHIVO") {
-        const selArchivo = document.getElementById("filtroArchivo");
-        if (selArchivo) selArchivo.value = "Solicitado a Archivo";
-      }
-    } else {
+    if (perfilActual.rol === "ADMIN") {
       await cargarEstadoVentanilla();
     }
 
@@ -200,6 +193,37 @@ onAuthStateChanged(auth, async (user) => {
     document.getElementById("vistaApp").classList.add("hidden");
   }
 });
+
+function aplicarRestriccionesInterfazPorRol() {
+  const selKardista = document.getElementById("filtroKardista");
+  const bloqueAdmin = document.getElementById("bloqueAsignarAdmin");
+  const botonesAdmin = document.getElementById("bloqueBotonesAdmin");
+  const bloqueEstatus = document.getElementById("bloqueEstatusTramite");
+
+  // Restablecer estado base
+  selKardista.disabled = false;
+  selKardista.classList.remove("bg-slate-100", "cursor-not-allowed", "font-bold");
+  bloqueAdmin.classList.remove("hidden");
+  botonesAdmin.classList.remove("hidden");
+  if (bloqueEstatus) bloqueEstatus.classList.remove("hidden");
+
+  if (perfilActual.rol === "KARDISTA") {
+    // Kardista: No ve botones de Admin, ni puede cambiar el filtro de responsable
+    bloqueAdmin.classList.add("hidden");
+    botonesAdmin.classList.add("hidden");
+    selKardista.value = perfilActual.nombre;
+    selKardista.disabled = true;
+    selKardista.classList.add("bg-slate-100", "cursor-not-allowed", "font-bold");
+  } else if (perfilActual.rol === "ARCHIVO") {
+    // Archivo: No ve botones de Admin, no puede cambiar estatus académico del trámite
+    bloqueAdmin.classList.add("hidden");
+    botonesAdmin.classList.add("hidden");
+    if (bloqueEstatus) bloqueEstatus.classList.add("hidden");
+
+    const selArchivo = document.getElementById("filtroArchivo");
+    if (selArchivo) selArchivo.value = "Solicitado a Archivo";
+  }
+}
 
 window.cerrarSesion = () => signOut(auth);
 
@@ -237,6 +261,7 @@ function actualizarBotonVentanilla() {
 }
 
 window.alternarVentanilla = async () => {
+  if (perfilActual.rol !== "ADMIN") return;
   const actualmenteAbierta = estadoVentanilla.abierta !== false;
   if (actualmenteAbierta) {
     const aviso = prompt(
@@ -253,21 +278,36 @@ window.alternarVentanilla = async () => {
   actualizarBotonVentanilla();
 };
 
-// --- CARGA DE DATOS DESDE FIRESTORE ---
+// --- CARGA DE DATOS DESDE FIRESTORE (CON AISLAMIENTO POR ROL) ---
 window.cargarTramites = async () => {
   const tbody = document.getElementById("cuerpoTabla");
   tbody.innerHTML = '<tr><td colspan="9" class="p-6 text-center text-slate-500">Actualizando registros...</td></tr>';
 
   try {
-    const q = query(collection(db, "tramites"), orderBy("Folio", "desc"));
+    let q;
+    if (perfilActual.rol === "KARDISTA") {
+      // Consulta filtrada directamente en Firestore solo para sus propios registros
+      q = query(collection(db, "tramites"), where("Responsable", "==", perfilActual.nombre));
+    } else {
+      q = query(collection(db, "tramites"), orderBy("Folio", "desc"));
+    }
+
     const snapshot = await getDocs(q);
 
     todosLosTramites = [];
     snapshot.forEach(docSnap => {
       const data = { id: docSnap.id, ...docSnap.data() };
+
+      // Doble validación de seguridad en memoria por rol
+      if (perfilActual.rol === "KARDISTA" && data.Responsable !== perfilActual.nombre) return;
+      if (perfilActual.rol === "ARCHIVO" && (!data.EstatusArchivo || data.EstatusArchivo === "Sin Solicitar")) return;
+
       data._plazo = calcularMetricasPlazo(data);
       todosLosTramites.push(data);
     });
+
+    // Ordenar descendente por Folio
+    todosLosTramites.sort((a, b) => String(b.Folio || "").localeCompare(String(a.Folio || "")));
 
     actualizarEstadisticas();
     renderizarTabla();
@@ -298,7 +338,9 @@ function actualizarEstadisticas() {
 // --- RENDERIZADO Y FILTRADO INSTANTÁNEO ---
 window.renderizarTabla = () => {
   const txt = document.getElementById("filtroTexto").value.trim().toLowerCase();
-  const kardista = document.getElementById("filtroKardista").value;
+  const kardista = perfilActual.rol === "KARDISTA"
+    ? perfilActual.nombre
+    : document.getElementById("filtroKardista").value;
   const estatus = document.getElementById("filtroEstatus").value;
   const plazo = document.getElementById("filtroPlazo").value;
   const tipo = document.getElementById("filtroTipo").value;
@@ -306,6 +348,9 @@ window.renderizarTabla = () => {
   const estatusArchivo = selArchivo ? selArchivo.value : "";
 
   ultimosFiltrados = todosLosTramites.filter(t => {
+    if (perfilActual.rol === "KARDISTA" && t.Responsable !== perfilActual.nombre) return false;
+    if (perfilActual.rol === "ARCHIVO" && (!t.EstatusArchivo || t.EstatusArchivo === "Sin Solicitar")) return false;
+
     if (estatus === "ACTIVOS" && (t.Estatus === "Enviado" || t.Estatus === "Cancelado")) return false;
     if (estatus && estatus !== "ACTIVOS" && t.Estatus !== estatus) return false;
     if (kardista && t.Responsable !== kardista) return false;
@@ -329,10 +374,12 @@ window.renderizarTabla = () => {
   }
 
   tbody.innerHTML = ultimosFiltrados.map(t => {
-    const linkReq = t.RequisitoUrl
+    // Archivo solo ve el seguimiento, no descarga documentos personales del alumno
+    const puedeVerDocs = perfilActual.rol !== "ARCHIVO";
+    const linkReq = (puedeVerDocs && t.RequisitoUrl)
       ? `<button type="button" onclick="abrirVisorPDF('${t.RequisitoUrl}', 'Requisito • ${t.Folio} (${t.Boleta || ""})')" class="inline-block mt-1 mr-1 px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded text-[11px] font-semibold hover:bg-blue-100">📄 Ver Requisito</button>`
       : "";
-    const linkExtra = t.DocumentoExtraUrl
+    const linkExtra = (puedeVerDocs && t.DocumentoExtraUrl)
       ? `<button type="button" onclick="abrirVisorPDF('${t.DocumentoExtraUrl}', 'Documento Extra • ${t.Folio} (${t.Boleta || ""})')" class="inline-block mt-1 px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[11px] font-semibold hover:bg-emerald-100">📎 Ver Doc. Extra</button>`
       : "";
     const notaObs = t.Observacion
@@ -352,12 +399,12 @@ window.renderizarTabla = () => {
           <div class="mt-0.5">${badgePlazo(t._plazo)}</div>
         </td>
         <td class="p-3 font-mono">
-          <button type="button" onclick="abrirFichaAlumno('${t.id}')" title="Ver tarjeta de contacto" class="text-left font-semibold text-slate-800 hover:text-[#6B1434] underline decoration-dotted underline-offset-2">
+          <button type="button" onclick="abrirFichaAlumno('${t.id}')" title="Ver ficha" class="text-left font-semibold text-slate-800 hover:text-[#6B1434] underline decoration-dotted underline-offset-2">
             ${t.Boleta || ""}
           </button>
         </td>
         <td class="p-3 font-medium">
-          <button type="button" onclick="abrirFichaAlumno('${t.id}')" title="Ver tarjeta de contacto" class="text-left hover:text-[#6B1434] hover:underline">
+          <button type="button" onclick="abrirFichaAlumno('${t.id}')" title="Ver ficha" class="text-left hover:text-[#6B1434] hover:underline">
             ${t.NombreAlumno || ""}
           </button>
         </td>
@@ -419,7 +466,7 @@ function badgeEstatus(est) {
   return `<span class="px-2.5 py-1 rounded-full text-[11px] ${colores[est] || 'bg-slate-100'}">${est || 'Recibido'}</span>`;
 }
 
-// --- SELECCIÓN MÚLTIPLE Y CAMBIOS EN LOTE ---
+// --- SELECCIÓN MÚLTIPLE Y CAMBIOS EN LOTE CON VALIDACIÓN DE PERMISOS ---
 window.toggleSeleccionarTodos = (master) => {
   document.querySelectorAll(".chk-folio").forEach(chk => chk.checked = master.checked);
   actualizarContadorSeleccionados();
@@ -431,11 +478,24 @@ window.actualizarContadorSeleccionados = () => {
 };
 
 window.aplicarCambioEstatusLote = async () => {
+  if (perfilActual.rol === "ARCHIVO") {
+    return alert("El perfil de Archivo solo tiene permisos de consulta y seguimiento de expedientes.");
+  }
+
   const nuevoEstatus = document.getElementById("accionNuevoEstatus").value;
   const seleccionados = Array.from(document.querySelectorAll(".chk-folio:checked")).map(c => c.value);
 
   if (!nuevoEstatus) return alert("Selecciona el nuevo estatus en el desplegable.");
   if (seleccionados.length === 0) return alert("Marca al menos un folio con la casilla de verificación.");
+
+  // Validar que el kardista solo modifique sus propios registros
+  if (perfilActual.rol === "KARDISTA") {
+    const ajenos = seleccionados.some(idDoc => {
+      const reg = todosLosTramites.find(t => t.id === idDoc);
+      return !reg || reg.Responsable !== perfilActual.nombre;
+    });
+    if (ajenos) return alert("Solo puedes modificar trámites asignados a tu nombre.");
+  }
 
   let observacionTexto = "";
   if (nuevoEstatus === "Con Observaciones") {
@@ -473,6 +533,14 @@ window.aplicarEstatusArchivoLote = async () => {
   if (!nuevoEstArchivo) return alert("Selecciona una acción de Archivo en el desplegable.");
   if (seleccionados.length === 0) return alert("Marca al menos un folio con la casilla de verificación.");
 
+  if (perfilActual.rol === "KARDISTA") {
+    const ajenos = seleccionados.some(idDoc => {
+      const reg = todosLosTramites.find(t => t.id === idDoc);
+      return !reg || reg.Responsable !== perfilActual.nombre;
+    });
+    if (ajenos) return alert("Solo puedes gestionar expedientes de trámites asignados a tu nombre.");
+  }
+
   const fechaHoy = new Date().toLocaleDateString("es-MX", { day: "2-digit", month: "2-digit" });
   const marcaMovimiento = `${perfilActual.nombre} (${fechaHoy})`;
 
@@ -491,6 +559,10 @@ window.aplicarEstatusArchivoLote = async () => {
 };
 
 window.aplicarAsignacionLote = async () => {
+  if (perfilActual.rol !== "ADMIN") {
+    return alert("Solo los administradores pueden asignar o reasignar trámites.");
+  }
+
   const nuevoKardista = document.getElementById("accionNuevoKardista").value;
   const seleccionados = Array.from(document.querySelectorAll(".chk-folio:checked")).map(c => c.value);
 
@@ -510,6 +582,7 @@ window.aplicarAsignacionLote = async () => {
 
 // --- BOTÓN 1: CARGAR EXCEL DE FOLIOS INTERNOS (INT-) ---
 window.importarExcelINT = async (event) => {
+  if (perfilActual.rol !== "ADMIN") return;
   const file = event.target.files[0];
   if (!file) return;
 
@@ -577,6 +650,7 @@ window.importarExcelINT = async (event) => {
 
 // --- BOTÓN 2: CARGAR EXCEL DE RESPALDO DESDE ACCESS ---
 window.cargarRespaldoAccess = async (event) => {
+  if (perfilActual.rol !== "ADMIN") return;
   const file = event.target.files[0];
   if (!file) return;
 
@@ -650,6 +724,7 @@ window.cargarRespaldoAccess = async (event) => {
 
 // --- BOTÓN 3: DESCARGAR RESPALDO COMPLETO PARA MICROSOFT ACCESS (.XLSX) ---
 window.exportarRespaldoAccess = () => {
+  if (perfilActual.rol !== "ADMIN") return;
   if (todosLosTramites.length === 0) {
     return alert("No hay registros cargados para exportar.");
   }
@@ -690,7 +765,9 @@ window.imprimirListadoFiltrado = () => {
     return alert("No hay trámites visibles en la tabla actual para imprimir. Ajusta los filtros primero.");
   }
 
-  const respFiltro = document.getElementById("filtroKardista").value || "Todos los responsables";
+  const respFiltro = perfilActual.rol === "KARDISTA"
+    ? perfilActual.nombre
+    : (document.getElementById("filtroKardista").value || "Todos los responsables");
   const estFiltro = document.getElementById("filtroEstatus").options[document.getElementById("filtroEstatus").selectedIndex].text;
   const plazoFiltro = document.getElementById("filtroPlazo").options[document.getElementById("filtroPlazo").selectedIndex].text;
   const tipoFiltro = document.getElementById("filtroTipo").value || "Todos (TR- e INT-)";
@@ -801,6 +878,7 @@ window.imprimirListadoFiltrado = () => {
 
 // --- NOTIFICAR TRÁMITES LISTOS (SELECCIONADOS O TODOS) ---
 window.notificarTramitesListos = async () => {
+  if (perfilActual.rol !== "ADMIN") return;
   const seleccionadosIds = Array.from(document.querySelectorAll(".chk-folio:checked")).map(c => c.value);
   let aProcesar = [];
 
@@ -837,7 +915,7 @@ window.notificarTramitesListos = async () => {
 
 // --- VISOR DE DOCUMENTOS EN VENTANA EMERGENTE ---
 window.abrirVisorPDF = (url, titulo) => {
-  if (!url) return;
+  if (!url || perfilActual.rol === "ARCHIVO") return;
   const urlPreview = url.replace("/view?usp=drivesdk", "/preview").replace("/view", "/preview");
   document.getElementById("tituloModalPDF").textContent = "📄 " + titulo;
   document.getElementById("iframeVisorPDF").src = urlPreview;
@@ -859,8 +937,16 @@ window.abrirFichaAlumno = (idDoc) => {
   document.getElementById("fichaNombre").textContent = t.NombreAlumno || "Sin nombre";
   document.getElementById("fichaBoleta").textContent = t.Boleta || "Sin boleta";
   document.getElementById("fichaPrograma").textContent = t.Programa || "No especificado";
-  document.getElementById("fichaCorreo").textContent = t.Correo || "No registrado";
-  document.getElementById("fichaTelefono").textContent = t.Telefono || "No registrado";
+
+  // Para Archivo ocultamos datos personales sensibles de contacto
+  if (perfilActual.rol === "ARCHIVO") {
+    document.getElementById("fichaCorreo").textContent = "Restringido (Solo Kardista / Admin)";
+    document.getElementById("fichaTelefono").textContent = "Restringido";
+  } else {
+    document.getElementById("fichaCorreo").textContent = t.Correo || "No registrado";
+    document.getElementById("fichaTelefono").textContent = t.Telefono || "No registrado";
+  }
+
   document.getElementById("fichaFecha").textContent = t._plazo ? t._plazo.textoFecha : "-";
 
   const plazoTxt = t._plazo && t._plazo.diasHabiles !== null
@@ -874,7 +960,7 @@ window.abrirFichaAlumno = (idDoc) => {
 
   const btnWa = document.getElementById("fichaBtnWhatsApp");
   const soloDigitos = String(t.Telefono || "").replace(/\D/g, "");
-  if (soloDigitos.length >= 10) {
+  if (perfilActual.rol !== "ARCHIVO" && soloDigitos.length >= 10) {
     const numeroMx = soloDigitos.length === 10 ? `52${soloDigitos}` : soloDigitos;
     const msg = encodeURIComponent(`Hola ${t.NombreAlumno}, te contactamos del Departamento de Gestión Escolar de la ESCA Santo Tomás respecto a tu trámite con folio ${t.Folio}.`);
     btnWa.href = `https://wa.me/${numeroMx}?text=${msg}`;
@@ -900,7 +986,7 @@ window.cerrarFichaAlumno = () => {
 
 window.copiarDatoFicha = (idElemento, boton) => {
   const texto = document.getElementById(idElemento).textContent.trim();
-  if (!texto || texto === "No registrado") return;
+  if (!texto || texto === "No registrado" || texto.startsWith("Restringido")) return;
   navigator.clipboard.writeText(texto);
   const original = boton.textContent;
   boton.textContent = "✅ ¡Copiado!";
