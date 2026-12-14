@@ -759,10 +759,30 @@ window.exportarRespaldoAccess = () => {
   XLSX.writeFile(libro, `Respaldo_Access_ESCA_${hoy}.xlsx`);
 };
 
-// --- GENERADOR DE LISTADO PARA IMPRIMIR SEGÚN FILTROS ACTIVOS ---
+// --- GENERADOR DE LISTADO PARA IMPRIMIR (SELECCIONADOS O FILTRADOS) ---
 window.imprimirListadoFiltrado = () => {
-  if (ultimosFiltrados.length === 0) {
-    return alert("No hay trámites visibles en la tabla actual para imprimir. Ajusta los filtros primero.");
+  const seleccionadosIds = Array.from(document.querySelectorAll(".chk-folio:checked")).map(c => c.value);
+  let registrosAImprimir = [];
+  let modoSeleccion = false;
+
+  if (seleccionadosIds.length > 0) {
+    const soloMarcados = confirm(
+      `Tienes ${seleccionadosIds.length} folio(s) marcado(s) con palomita.\n\n` +
+      `• Presiona ACEPTAR para imprimir ÚNICAMENTE los ${seleccionadosIds.length} seleccionados.\n` +
+      `• Presiona CANCELAR para imprimir los ${ultimosFiltrados.length} registros visibles en pantalla.`
+    );
+    if (soloMarcados) {
+      registrosAImprimir = ultimosFiltrados.filter(t => seleccionadosIds.includes(t.id));
+      modoSeleccion = true;
+    } else {
+      registrosAImprimir = ultimosFiltrados;
+    }
+  } else {
+    registrosAImprimir = ultimosFiltrados;
+  }
+
+  if (registrosAImprimir.length === 0) {
+    return alert("No hay trámites seleccionados ni visibles en la tabla actual para imprimir.");
   }
 
   const respFiltro = perfilActual.rol === "KARDISTA"
@@ -774,7 +794,7 @@ window.imprimirListadoFiltrado = () => {
   const archFiltro = document.getElementById("filtroArchivo").value || "Todos";
   const fechaImpresion = new Date().toLocaleString("es-MX");
 
-  const filasHtml = ultimosFiltrados.map((t, idx) => {
+  const filasHtml = registrosAImprimir.map((t, idx) => {
     const diasTxt = t._plazo && t._plazo.diasHabiles !== null
       ? `${t._plazo.diasHabiles}d (Lím: ${t._plazo.fechaLimiteTexto})`
       : "Concluido";
@@ -794,6 +814,10 @@ window.imprimirListadoFiltrado = () => {
       </tr>
     `;
   }).join("");
+
+  const etiquetaAlcance = modoSeleccion
+    ? `Selección manual (${registrosAImprimir.length} marcados)`
+    : `${estFiltro} | ${plazoFiltro}`;
 
   const ventanaPrint = window.open("", "_blank", "width=1100,height=750");
   ventanaPrint.document.write(`
@@ -834,11 +858,10 @@ window.imprimirListadoFiltrado = () => {
 
       <div class="meta">
         <span><strong>Responsable:</strong> ${respFiltro}</span>
-        <span><strong>Estatus:</strong> ${estFiltro}</span>
-        <span><strong>Plazo:</strong> ${plazoFiltro}</span>
+        <span><strong>Criterio:</strong> ${etiquetaAlcance}</span>
         <span><strong>Tipo:</strong> ${tipoFiltro}</span>
         <span><strong>Archivo:</strong> ${archFiltro}</span>
-        <span><strong>Total registros:</strong> ${ultimosFiltrados.length}</span>
+        <span><strong>Total impresos:</strong> ${registrosAImprimir.length}</span>
       </div>
 
       <table>
