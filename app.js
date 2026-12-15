@@ -65,6 +65,8 @@ let todosLosTramites = [];
 let ultimosFiltrados = [];
 let perfilActual = null;
 let estadoVentanilla = { abierta: true, mensajeCierre: "" };
+let columnaOrden = "Folio";
+let direccionOrden = "desc";
 
 // --- MOTOR DE CÁLCULO DE DÍAS HÁBILES (RANGO 20 A 70 DÍAS HÁBILES) ---
 function parsearFechaLocal(valor) {
@@ -200,7 +202,6 @@ function aplicarRestriccionesInterfazPorRol() {
   const botonesAdmin = document.getElementById("bloqueBotonesAdmin");
   const bloqueEstatus = document.getElementById("bloqueEstatusTramite");
 
-  // Restablecer estado base
   selKardista.disabled = false;
   selKardista.classList.remove("bg-slate-100", "cursor-not-allowed", "font-bold");
   bloqueAdmin.classList.remove("hidden");
@@ -208,14 +209,12 @@ function aplicarRestriccionesInterfazPorRol() {
   if (bloqueEstatus) bloqueEstatus.classList.remove("hidden");
 
   if (perfilActual.rol === "KARDISTA") {
-    // Kardista: No ve botones de Admin, ni puede cambiar el filtro de responsable
     bloqueAdmin.classList.add("hidden");
     botonesAdmin.classList.add("hidden");
     selKardista.value = perfilActual.nombre;
     selKardista.disabled = true;
     selKardista.classList.add("bg-slate-100", "cursor-not-allowed", "font-bold");
   } else if (perfilActual.rol === "ARCHIVO") {
-    // Archivo: No ve botones de Admin, no puede cambiar estatus académico del trámite
     bloqueAdmin.classList.add("hidden");
     botonesAdmin.classList.add("hidden");
     if (bloqueEstatus) bloqueEstatus.classList.add("hidden");
@@ -286,7 +285,6 @@ window.cargarTramites = async () => {
   try {
     let q;
     if (perfilActual.rol === "KARDISTA") {
-      // Consulta filtrada directamente en Firestore solo para sus propios registros
       q = query(collection(db, "tramites"), where("Responsable", "==", perfilActual.nombre));
     } else {
       q = query(collection(db, "tramites"), orderBy("Folio", "desc"));
@@ -298,16 +296,12 @@ window.cargarTramites = async () => {
     snapshot.forEach(docSnap => {
       const data = { id: docSnap.id, ...docSnap.data() };
 
-      // Doble validación de seguridad en memoria por rol
       if (perfilActual.rol === "KARDISTA" && data.Responsable !== perfilActual.nombre) return;
       if (perfilActual.rol === "ARCHIVO" && (!data.EstatusArchivo || data.EstatusArchivo === "Sin Solicitar")) return;
 
       data._plazo = calcularMetricasPlazo(data);
       todosLosTramites.push(data);
     });
-
-    // Ordenar descendente por Folio
-    todosLosTramites.sort((a, b) => String(b.Folio || "").localeCompare(String(a.Folio || "")));
 
     actualizarEstadisticas();
     renderizarTabla();
@@ -335,6 +329,32 @@ function actualizarEstadisticas() {
   document.getElementById("statEnviado").textContent = env;
 }
 
+// --- ORDENAMIENTO POR ENCABEZADO DE COLUMNA ---
+window.ordenarPorColumna = (columna) => {
+  if (columnaOrden === columna) {
+    direccionOrden = direccionOrden === "asc" ? "desc" : "asc";
+  } else {
+    columnaOrden = columna;
+    direccionOrden = "asc";
+  }
+
+  const columnas = ["Folio", "Fecha", "Boleta", "NombreAlumno", "Tramite", "Responsable", "EstatusArchivo", "Estatus"];
+  columnas.forEach(col => {
+    const span = document.getElementById(`sort-${col}`);
+    if (span) {
+      span.textContent = col === columnaOrden ? (direccionOrden === "asc" ? "▲" : "▼") : "";
+    }
+  });
+
+  renderizarTabla();
+};
+
+window.limpiarFiltroFechas = () => {
+  document.getElementById("filtroFechaDesde").value = "";
+  document.getElementById("filtroFechaHasta").value = "";
+  renderizarTabla();
+};
+
 // --- RENDERIZADO Y FILTRADO INSTANTÁNEO ---
 window.renderizarTabla = () => {
   const txt = document.getElementById("filtroTexto").value.trim().toLowerCase();
@@ -347,6 +367,11 @@ window.renderizarTabla = () => {
   const selArchivo = document.getElementById("filtroArchivo");
   const estatusArchivo = selArchivo ? selArchivo.value : "";
 
+  const fechaDesdeVal = document.getElementById("filtroFechaDesde")?.value || "";
+  const fechaHastaVal = document.getElementById("filtroFechaHasta")?.value || "";
+  const tsDesde = fechaDesdeVal ? new Date(`${fechaDesdeVal}T00:00:00`).getTime() : null;
+  const tsHasta = fechaHastaVal ? new Date(`${fechaHastaVal}T23:59:59`).getTime() : null;
+
   ultimosFiltrados = todosLosTramites.filter(t => {
     if (perfilActual.rol === "KARDISTA" && t.Responsable !== perfilActual.nombre) return false;
     if (perfilActual.rol === "ARCHIVO" && (!t.EstatusArchivo || t.EstatusArchivo === "Sin Solicitar")) return false;
@@ -357,11 +382,36 @@ window.renderizarTabla = () => {
     if (plazo && t._plazo.estadoPlazo !== plazo) return false;
     if (tipo && !String(t.Folio).startsWith(tipo)) return false;
     if (estatusArchivo && (t.EstatusArchivo || "Sin Solicitar") !== estatusArchivo) return false;
+
+    if (tsDesde || tsHasta) {
+      const fReg = parsearFechaLocal(t.FechaRecepcion);
+      if (!fReg) return false;
+      const tsReg = fReg.getTime();
+      if (tsDesde && tsReg < tsDesde) return false;
+      if (tsHasta && tsReg > tsHasta) return false;
+    }
+
     if (txt) {
       const bloque = `${t.Folio} ${t.Boleta} ${t.NombreAlumno}`.toLowerCase();
       if (!bloque.includes(txt)) return false;
     }
     return true;
+  });
+
+  // Ordenar registros filtrados según la columna seleccionada
+  ultimosFiltrados.sort((a, b) => {
+    if (columnaOrden === "Fecha") {
+      const fA = parsearFechaLocal(a.FechaRecepcion);
+      const fB = parsearFechaLocal(b.FechaRecepcion);
+      const valA = fA ? fA.getTime() : 0;
+      const valB = fB ? fB.getTime() : 0;
+      return direccionOrden === "asc" ? valA - valB : valB - valA;
+    }
+
+    const valA = String(a[columnaOrden] || "").toLowerCase();
+    const valB = String(b[columnaOrden] || "").toLowerCase();
+    const comparacion = valA.localeCompare(valB, "es", { numeric: true });
+    return direccionOrden === "asc" ? comparacion : -comparacion;
   });
 
   const tbody = document.getElementById("cuerpoTabla");
@@ -374,7 +424,6 @@ window.renderizarTabla = () => {
   }
 
   tbody.innerHTML = ultimosFiltrados.map(t => {
-    // Archivo solo ve el seguimiento, no descarga documentos personales del alumno
     const puedeVerDocs = perfilActual.rol !== "ARCHIVO";
     const linkReq = (puedeVerDocs && t.RequisitoUrl)
       ? `<button type="button" onclick="abrirVisorPDF('${t.RequisitoUrl}', 'Requisito • ${t.Folio} (${t.Boleta || ""})')" class="inline-block mt-1 mr-1 px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded text-[11px] font-semibold hover:bg-blue-100">📄 Ver Requisito</button>`
@@ -488,7 +537,6 @@ window.aplicarCambioEstatusLote = async () => {
   if (!nuevoEstatus) return alert("Selecciona el nuevo estatus en el desplegable.");
   if (seleccionados.length === 0) return alert("Marca al menos un folio con la casilla de verificación.");
 
-  // Validar que el kardista solo modifique sus propios registros
   if (perfilActual.rol === "KARDISTA") {
     const ajenos = seleccionados.some(idDoc => {
       const reg = todosLosTramites.find(t => t.id === idDoc);
@@ -961,7 +1009,6 @@ window.abrirFichaAlumno = (idDoc) => {
   document.getElementById("fichaBoleta").textContent = t.Boleta || "Sin boleta";
   document.getElementById("fichaPrograma").textContent = t.Programa || "No especificado";
 
-  // Para Archivo ocultamos datos personales sensibles de contacto
   if (perfilActual.rol === "ARCHIVO") {
     document.getElementById("fichaCorreo").textContent = "Restringido (Solo Kardista / Admin)";
     document.getElementById("fichaTelefono").textContent = "Restringido";
@@ -1015,3 +1062,99 @@ window.copiarDatoFicha = (idElemento, boton) => {
   boton.textContent = "✅ ¡Copiado!";
   setTimeout(() => { boton.textContent = original; }, 1500);
 };
+
+// --- BUSCADOR UNIVERSAL DE VENTANILLA (SOLO LECTURA PARA CUALQUIER ROL) ---
+window.abrirConsultaVentanilla = () => {
+  document.getElementById("modalConsultaVentanilla").classList.remove("hidden");
+  const input = document.getElementById("inputConsultaVentanilla");
+  input.value = "";
+  document.getElementById("resultadosConsultaVentanilla").innerHTML =
+    '<p class="text-center text-slate-400 py-6">Ingresa una boleta, folio o nombre para consultar el estatus y responsable de cualquier trámite.</p>';
+  setTimeout(() => input.focus(), 100);
+};
+
+window.cerrarConsultaVentanilla = () => {
+  document.getElementById("modalConsultaVentanilla").classList.add("hidden");
+};
+
+function normalizarCadenaBusqueda(txt) {
+  return String(txt || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .trim();
+}
+
+document.getElementById("formConsultaVentanilla")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const terminoRaw = document.getElementById("inputConsultaVentanilla").value.trim();
+  const contenedor = document.getElementById("resultadosConsultaVentanilla");
+  const btn = document.getElementById("btnEjecutarConsultaVentanilla");
+
+  if (terminoRaw.length < 3) return;
+  btn.disabled = true;
+  btn.textContent = "Buscando...";
+  contenedor.innerHTML = '<p class="text-center text-slate-500 py-6">Buscando en todo el padrón de trámites...</p>';
+
+  try {
+    const terminoNorm = normalizarCadenaBusqueda(terminoRaw);
+    const encontrados = [];
+
+    const snap = await getDocs(collection(db, "tramites"));
+    snap.forEach(docSnap => {
+      const t = { id: docSnap.id, ...docSnap.data() };
+      const bloque = normalizarCadenaBusqueda(`${t.Folio} ${t.Boleta} ${t.NombreAlumno}`);
+      if (bloque.includes(terminoNorm)) {
+        t._plazo = calcularMetricasPlazo(t);
+        encontrados.push(t);
+      }
+    });
+
+    encontrados.sort((a, b) => String(b.Folio || "").localeCompare(String(a.Folio || "")));
+
+    if (encontrados.length === 0) {
+      contenedor.innerHTML = `<div class="p-4 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-center">No se encontraron registros que coincidan con <strong>"${terminoRaw}"</strong>.</div>`;
+      return;
+    }
+
+    contenedor.innerHTML = encontrados.map(t => {
+      const responsableTxt = (t.Responsable && t.Responsable !== "Sin Asignar")
+        ? `<strong class="text-[#6B1434]">${t.Responsable}</strong>`
+        : `<span class="italic text-slate-500">Sin Asignar</span>`;
+
+      const obsHtml = t.Observacion
+        ? `<div class="mt-2 p-2 bg-red-50 border border-red-200 rounded text-red-700"><strong>Observación:</strong> ${t.Observacion}</div>`
+        : "";
+
+      return `
+        <div class="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-1.5">
+          <div class="flex flex-wrap justify-between items-center gap-2 border-b border-slate-200 pb-2">
+            <div>
+              <span class="font-extrabold text-guinda text-sm">${t.Folio || ""}</span>
+              <span class="ml-2 font-mono text-slate-600 font-semibold">${t.Boleta || ""}</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              ${badgePlazo(t._plazo)}
+              ${badgeEstatus(t.Estatus)}
+            </div>
+          </div>
+
+          <div class="font-bold text-slate-800">${t.NombreAlumno || "-"}</div>
+          <div class="text-slate-600"><strong>Trámite:</strong> ${t.Tramite || "-"}</div>
+
+          <div class="flex flex-wrap justify-between gap-2 pt-1 text-[11px] text-slate-600">
+            <span>👤 <strong>Atiende:</strong> ${responsableTxt}</span>
+            <span>📁 <strong>Archivo:</strong> ${t.EstatusArchivo || "Sin Solicitar"}</span>
+            <span>📅 <strong>Recepción:</strong> ${t._plazo.textoFecha}</span>
+          </div>
+          ${obsHtml}
+        </div>
+      `;
+    }).join("");
+  } catch (err) {
+    contenedor.innerHTML = `<div class="p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">Error al consultar: ${err.message}</div>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Buscar";
+  }
+});
