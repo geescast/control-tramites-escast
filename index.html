@@ -56,7 +56,12 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <!-- BOTÓN DE IMPRESIÓN DE LISTADOS (DISPONIBLE PARA TODOS LOS ROLES) -->
+        <!-- CONSULTA UNIVERSAL EN VENTANILLA (SOLO LECTURA PARA TODOS LOS ROLES) -->
+        <button onclick="abrirConsultaVentanilla()" class="bg-sky-700 hover:bg-sky-800 text-white px-3 py-1.5 rounded text-xs font-bold transition shadow-sm">
+          🔎 Consulta Ventanilla
+        </button>
+
+        <!-- IMPRESIÓN DE LISTADOS (FILTRADOS O SELECCIONADOS) -->
         <button onclick="imprimirListadoFiltrado()" class="bg-indigo-700 hover:bg-indigo-800 text-white px-3 py-1.5 rounded text-xs font-bold transition shadow-sm">
           🖨️ Imprimir Listado
         </button>
@@ -165,6 +170,15 @@
           <option value="Devuelto a Archivo">✅ Devuelto a Archivo</option>
           <option value="No Localizado">⚠️ No Localizado</option>
         </select>
+
+        <!-- Filtro por Rango de Fechas de Recepción -->
+        <div class="flex items-center gap-1.5 border rounded-lg px-2.5 py-1.5 bg-slate-50 text-xs">
+          <span class="text-slate-500 font-semibold">📅 Del:</span>
+          <input type="date" id="filtroFechaDesde" onchange="renderizarTabla()" class="bg-transparent text-slate-700 focus:outline-none">
+          <span class="text-slate-500 font-semibold">al:</span>
+          <input type="date" id="filtroFechaHasta" onchange="renderizarTabla()" class="bg-transparent text-slate-700 focus:outline-none">
+          <button type="button" onclick="limpiarFiltroFechas()" title="Limpiar fechas" class="text-slate-400 hover:text-red-600 font-bold pl-1">✕</button>
+        </div>
       </section>
 
       <!-- BARRA DE ACCIONES MASIVAS POR SELECCIÓN -->
@@ -213,20 +227,20 @@
         </div>
       </section>
 
-      <!-- TABLA PRINCIPAL DE TRÁMITES -->
+      <!-- TABLA PRINCIPAL DE TRÁMITES (ORDENABLE POR CLIC EN ENCABEZADO) -->
       <section class="bg-white rounded-xl shadow-sm overflow-x-auto">
         <table class="w-full text-left border-collapse text-xs">
           <thead>
-            <tr class="bg-slate-800 text-white uppercase text-[11px]">
+            <tr class="bg-slate-800 text-white uppercase text-[11px] select-none">
               <th class="p-3 w-8"><input type="checkbox" id="chkTodos" onchange="toggleSeleccionarTodos(this)"></th>
-              <th class="p-3">Folio</th>
-              <th class="p-3">Fecha / Plazo (20-70d)</th>
-              <th class="p-3">Boleta</th>
-              <th class="p-3">Alumno</th>
-              <th class="p-3">Trámite y Documentos</th>
-              <th class="p-3">Responsable</th>
-              <th class="p-3">Expediente (Archivo)</th>
-              <th class="p-3">Estatus</th>
+              <th onclick="ordenarPorColumna('Folio')" class="p-3 cursor-pointer hover:bg-slate-700 transition">Folio <span id="sort-Folio" class="text-amber-300">▼</span></th>
+              <th onclick="ordenarPorColumna('Fecha')" class="p-3 cursor-pointer hover:bg-slate-700 transition">Fecha / Plazo (20-70d) <span id="sort-Fecha" class="text-amber-300"></span></th>
+              <th onclick="ordenarPorColumna('Boleta')" class="p-3 cursor-pointer hover:bg-slate-700 transition">Boleta <span id="sort-Boleta" class="text-amber-300"></span></th>
+              <th onclick="ordenarPorColumna('NombreAlumno')" class="p-3 cursor-pointer hover:bg-slate-700 transition">Alumno <span id="sort-NombreAlumno" class="text-amber-300"></span></th>
+              <th onclick="ordenarPorColumna('Tramite')" class="p-3 cursor-pointer hover:bg-slate-700 transition">Trámite y Documentos <span id="sort-Tramite" class="text-amber-300"></span></th>
+              <th onclick="ordenarPorColumna('Responsable')" class="p-3 cursor-pointer hover:bg-slate-700 transition">Responsable <span id="sort-Responsable" class="text-amber-300"></span></th>
+              <th onclick="ordenarPorColumna('EstatusArchivo')" class="p-3 cursor-pointer hover:bg-slate-700 transition">Expediente (Archivo) <span id="sort-EstatusArchivo" class="text-amber-300"></span></th>
+              <th onclick="ordenarPorColumna('Estatus')" class="p-3 cursor-pointer hover:bg-slate-700 transition">Estatus <span id="sort-Estatus" class="text-amber-300"></span></th>
             </tr>
           </thead>
           <tbody id="cuerpoTabla" class="divide-y divide-slate-200">
@@ -342,6 +356,50 @@
 
       <div class="bg-slate-100 px-5 py-3 flex justify-end">
         <button onclick="cerrarFichaAlumno()" class="bg-slate-700 hover:bg-slate-800 text-white px-4 py-1.5 rounded-lg text-xs font-bold">
+          Cerrar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- 5. MODAL BUSCADOR UNIVERSAL DE VENTANILLA (SOLO LECTURA)  -->
+  <!-- ========================================================= -->
+  <div id="modalConsultaVentanilla" onclick="if(event.target === this) cerrarConsultaVentanilla()" class="hidden fixed inset-0 bg-black/65 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden border-t-4 border-sky-700">
+      <div class="bg-sky-800 text-white px-5 py-3.5 flex justify-between items-center">
+        <div>
+          <span class="text-[10px] uppercase tracking-wider opacity-80 block">Atención en Mostrador • Solo Consulta</span>
+          <h3 class="font-bold text-sm">🔎 Buscador Universal de Trámites (TR- e INT-)</h3>
+        </div>
+        <button onclick="cerrarConsultaVentanilla()" class="text-white hover:text-amber-200 font-bold text-lg leading-none">
+          ✕
+        </button>
+      </div>
+
+      <div class="p-4 border-b bg-slate-50">
+        <form id="formConsultaVentanilla" class="flex gap-2">
+          <input
+            type="text"
+            id="inputConsultaVentanilla"
+            required
+            minlength="3"
+            placeholder="Escribe Boleta, Folio (TR- / INT-) o Nombre del alumno..."
+            class="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-sky-700"
+          >
+          <button type="submit" id="btnEjecutarConsultaVentanilla" class="bg-sky-700 hover:bg-sky-800 text-white px-4 py-2 rounded-lg text-xs font-bold">
+            Buscar
+          </button>
+        </form>
+      </div>
+
+      <div id="resultadosConsultaVentanilla" class="p-4 overflow-y-auto space-y-2.5 flex-1 text-xs">
+        <p class="text-center text-slate-400 py-6">Ingresa una boleta, folio o nombre para consultar el estatus y responsable de cualquier trámite.</p>
+      </div>
+
+      <div class="bg-slate-100 px-5 py-2.5 flex justify-between items-center text-[11px] text-slate-500">
+        <span>Modo solo lectura: no permite modificar trámites ajenos.</span>
+        <button onclick="cerrarConsultaVentanilla()" class="bg-slate-700 hover:bg-slate-800 text-white px-4 py-1.5 rounded-lg text-xs font-bold">
           Cerrar
         </button>
       </div>
