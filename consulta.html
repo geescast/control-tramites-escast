@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Consulta de Trámites - ESCA Santo Tomás IPN</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root { --guinda: #6B1434; --guinda-dark: #4D0D24; }
+    .bg-guinda { background-color: var(--guinda); }
+    .bg-guinda:hover { background-color: var(--guinda-dark); }
+    .text-guinda { color: var(--guinda); }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen flex flex-col">
+
+  <!-- ENCABEZADO INSTITUCIONAL -->
+  <header class="bg-guinda text-white py-5 px-4 shadow-md">
+    <div class="max-w-3xl mx-auto text-center">
+      <h1 class="text-lg sm:text-xl font-bold tracking-wide">INSTITUTO POLITÉCNICO NACIONAL</h1>
+      <p class="text-xs sm:text-sm opacity-95 mt-0.5">ESCA Unidad Santo Tomás • Departamento de Gestión Escolar</p>
+      <span class="inline-block mt-2 px-3 py-0.5 bg-white/15 rounded-full text-[11px] font-semibold">
+        Módulo Universal de Consulta de Estatus de Trámites (TR- / INT-)
+      </span>
+    </div>
+  </header>
+
+  <main class="max-w-3xl w-full mx-auto px-4 py-6 space-y-5 flex-1">
+
+    <!-- CAJA DE BÚSQUEDA UNIVERSAL -->
+    <section class="bg-white p-6 rounded-xl shadow-sm border-t-4 border-[#6B1434]">
+      <h2 class="text-sm font-bold text-slate-800 mb-1">Consulta el seguimiento de tu solicitud</h2>
+      <p class="text-xs text-slate-500 mb-4">
+        Ingresa tu <strong>Número de Boleta</strong>, tu <strong>Folio de trámite</strong> (ej. <code class="bg-slate-100 px-1 rounded">TR-2026-0120</code> o <code class="bg-slate-100 px-1 rounded">INT-0045</code>) o tu <strong>Nombre completo</strong>.
+      </p>
+
+      <form id="formBusquedaUniversal" class="flex flex-col sm:flex-row gap-2.5">
+        <input
+          type="text"
+          id="inputTerminoBusqueda"
+          required
+          minlength="4"
+          placeholder="Ej. 2023401234, TR-2026-0120 o Apellidos Nombre..."
+          class="flex-1 px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-[#6B1434]"
+        >
+        <button type="submit" id="btnBuscar" class="bg-guinda text-white font-bold px-6 py-2.5 rounded-lg text-sm transition shadow-sm whitespace-nowrap">
+          🔍 Consultar Estatus
+        </button>
+      </form>
+    </section>
+
+    <!-- CONTENEDOR DE RESULTADOS -->
+    <section id="contenedorResultados" class="space-y-3"></section>
+
+  </main>
+
+  <footer class="text-center text-[11px] text-slate-500 py-4 border-t border-slate-200 bg-white">
+    Departamento de Gestión Escolar • ESCA Unidad Santo Tomás • Tiempo de atención: 20 a 70 días hábiles
+  </footer>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { getFirestore, collection, getDocs, doc, getDoc, query, where, limit } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyC4PklhwR5Tfko4MiCfhxliC2WhDbcF2iw",
+      authDomain: "gestion-tramites-escast.firebaseapp.com",
+      projectId: "gestion-tramites-escast",
+      storageBucket: "gestion-tramites-escast.firebasestorage.app",
+      messagingSenderId: "67048187205",
+      appId: "1:67048187205:web:1b521b4b02cfa33e194a2c"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    function normalizarTexto(txt) {
+      return String(txt || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toUpperCase()
+        .trim();
+    }
+
+    function obtenerEstiloEstatus(est) {
+      const mapa = {
+        "Recibido": { badge: "bg-amber-100 text-amber-800 border-amber-300", desc: "Tu solicitud fue recibida y está en fila de asignación." },
+        "En Revisión": { badge: "bg-blue-100 text-blue-800 border-blue-300", desc: "El personal asignado está validando tu historial y documentación." },
+        "En Firma": { badge: "bg-indigo-100 text-indigo-800 border-indigo-300", desc: "Tu documento se encuentra en proceso de firma oficial." },
+        "Con Observaciones": { badge: "bg-orange-100 text-orange-800 border-orange-300", desc: "Se detectó una observación que requiere atención (revisa el detalle abajo)." },
+        "Listo para Enviar": { badge: "bg-emerald-100 text-emerald-800 border-emerald-300", desc: "Tu trámite está concluido y próximo a enviarse a tu correo registrado." },
+        "Enviado": { badge: "bg-purple-100 text-purple-800 border-purple-300", desc: "La resolución fue enviada a tu correo electrónico. Revisa tu bandeja de entrada y spam." },
+        "Cancelado": { badge: "bg-red-600 text-white border-red-700", desc: "Este folio fue cancelado. Consulta el motivo indicado abajo o acude a ventanilla." }
+      };
+      return mapa[est] || { badge: "bg-slate-100 text-slate-800 border-slate-300", desc: "En seguimiento administrativo." };
+    }
+
+    document.getElementById("formBusquedaUniversal").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const raw = document.getElementById("inputTerminoBusqueda").value.trim();
+      const cont = document.getElementById("contenedorResultados");
+      const btn = document.getElementById("btnBuscar");
+
+      if (raw.length < 4) return;
+      btn.disabled = true;
+      btn.textContent = "Buscando...";
+      cont.innerHTML = `<div class="bg-white p-6 rounded-xl text-center text-xs text-slate-500 shadow-sm">Consultando base de datos de Gestión Escolar...</div>`;
+
+      try {
+        const resultadosMap = new Map();
+        const terminoUpper = raw.toUpperCase();
+        const terminoNorm = normalizarTexto(raw);
+
+        const docSnap = await getDoc(doc(db, "tramites", terminoUpper));
+        if (docSnap.exists()) {
+          resultadosMap.set(docSnap.id, { id: docSnap.id, ...docSnap.data() });
+        }
+
+        if (/^\d{6,12}$/.test(raw)) {
+          const qBoleta = query(collection(db, "tramites"), where("Boleta", "==", raw), limit(15));
+          const snapBoleta = await getDocs(qBoleta);
+          snapBoleta.forEach(d => resultadosMap.set(d.id, { id: d.id, ...d.data() }));
+        }
+
+        if (resultadosMap.size === 0) {
+          const snapGeneral = await getDocs(collection(db, "tramites"));
+          snapGeneral.forEach(d => {
+            const data = d.data();
+            const folioNorm = normalizarTexto(data.Folio);
+            const boletaNorm = normalizarTexto(data.Boleta);
+            const nombreNorm = normalizarTexto(data.NombreAlumno);
+
+            if (
+              folioNorm.includes(terminoNorm) ||
+              boletaNorm.includes(terminoNorm) ||
+              nombreNorm.includes(terminoNorm)
+            ) {
+              resultadosMap.set(d.id, { id: d.id, ...data });
+            }
+          });
+        }
+
+        const lista = Array.from(resultadosMap.values());
+
+        if (lista.length === 0) {
+          cont.innerHTML = `
+            <div class="bg-white p-6 rounded-xl shadow-sm border-l-4 border-amber-500 text-xs">
+              <p class="font-bold text-slate-800 text-sm">No se encontraron trámites con "${raw}"</p>
+              <p class="text-slate-600 mt-1">Verifica que tu número de boleta, folio (con prefijo <strong>TR-</strong> o <strong>INT-</strong>) o nombre estén escritos correctamente.</p>
+            </div>
+          `;
+          return;
+        }
+
+        cont.innerHTML = lista.map(t => {
+          const infoEst = obtenerEstiloEstatus(t.Estatus);
+          const atiende = (t.Responsable && t.Responsable !== "Sin Asignar")
+            ? `<span class="font-bold text-[#6B1434]">${t.Responsable}</span>`
+            : `<span class="italic text-slate-500">Pendiente de asignación en Gestión Escolar</span>`;
+
+          const bloqueObs = t.Observacion
+            ? `<div class="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs">
+                 <strong>Observación / Aviso importante:</strong> ${t.Observacion}
+               </div>`
+            : "";
+
+          return `
+            <article class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
+              <div class="flex flex-wrap justify-between items-start gap-2 border-b pb-3">
+                <div>
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Folio de Seguimiento</span>
+                  <h3 class="text-base font-extrabold text-guinda">${t.Folio || ""}</h3>
+                </div>
+                <span class="px-3 py-1 rounded-full text-xs font-bold border ${infoEst.badge}">
+                  ${t.Estatus || "Recibido"}
+                </span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <span class="text-slate-400 block text-[11px]">Alumno(a)</span>
+                  <span class="font-bold text-slate-800">${t.NombreAlumno || "-"}</span>
+                </div>
+                <div>
+                  <span class="text-slate-400 block text-[11px]">Boleta / Programa</span>
+                  <span class="font-mono font-semibold text-slate-700">${t.Boleta || "-"}</span>
+                  ${t.Programa ? `<span class="text-slate-500"> • ${t.Programa}</span>` : ""}
+                </div>
+                <div>
+                  <span class="text-slate-400 block text-[11px]">Trámite Solicitado</span>
+                  <span class="font-semibold text-slate-800">${t.Tramite || "-"}</span>
+                </div>
+                <div>
+                  <span class="text-slate-400 block text-[11px]">Personal que lleva tu trámite</span>
+                  <div class="mt-0.5 text-sm">👤 ${atiende}</div>
+                </div>
+              </div>
+
+              <div class="bg-slate-50 p-3 rounded-lg text-xs text-slate-600 border border-slate-200">
+                <strong>Situación actual:</strong> ${infoEst.desc}
+              </div>
+
+              ${bloqueObs}
+            </article>
+          `;
+        }).join("");
+
+      } catch (err) {
+        cont.innerHTML = `<div class="bg-red-50 text-red-700 p-4 rounded-xl text-xs border border-red-200">Error al realizar la consulta: ${err.message}</div>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🔍 Consultar Estatus";
+      }
+    });
+  </script>
+</body>
+</html>
